@@ -149,7 +149,7 @@ if (args.Length > 0 && args[0] == "--history")
     foreach (var st in WinDiag.Core.Rules.ActionPlan.Build(all, prof))
         Console.WriteLine($"  {st.Order}. [{st.Cost}] {st.Title} | {Loc.T("Onde", "Where")}: {st.Where} | {st.What} | {Loc.T("Ganho", "Gain")}: {st.Gain}");
     Console.WriteLine();
-    var prev = WinDiag.Core.History.ScanHistory.LoadLatest();
+    var prev = WinDiag.Core.History.ScanHistory.LoadLatest(profile: prof);
     if (prev is null) { Console.WriteLine(Loc.T("Sem leitura anterior em ", "No previous scan in ") + WinDiag.Core.History.ScanHistory.DefaultDir); return 0; }
     // Compare + Summarize (em vez de RecordAndCompare) para não gravar um novo arquivo no histórico.
     var d = WinDiag.Core.History.ScanHistory.Compare(prev, WinDiag.Core.History.ScanHistory.Summarize(engine));

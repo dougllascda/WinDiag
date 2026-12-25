@@ -71,6 +71,14 @@ public sealed class SystemFacts
     public double RamGB { get; set; }
     /// <summary>RAM instalada (soma de Win32_PhysicalMemory.Capacity), em GB. 0 se não lida.</summary>
     public double RamInstalledGB { get; set; }
+    /// <summary>RAM instalada (soma exata de Win32_PhysicalMemory.Capacity), em MiB. Null se não lida.</summary>
+    public long? RamInstalledMiB { get; set; }
+    /// <summary>Total de slots físicos de memória informados por Win32_PhysicalMemoryArray.MemoryDevices. Null se não lido.</summary>
+    public int? RamSlotsTotal { get; set; }
+    /// <summary>Capacidade máxima de memória informada pelo firmware (Win32_PhysicalMemoryArray.MaxCapacity), em GB. Null se não lida.</summary>
+    public int? RamMaxCapacityGB { get; set; }
+    /// <summary>Formato dos módulos de memória (ex.: "DIMM", "SODIMM"). Null se não identificado.</summary>
+    public string? RamFormFactor { get; set; }
     /// <summary>RAM para comparar com limiares (16/32 GB): a instalada, se lida; senão a visível.</summary>
     public double RamForThresholdGB => RamInstalledGB > 0 ? RamInstalledGB : RamGB;
     /// <summary>RAM disponível, em GB.</summary>

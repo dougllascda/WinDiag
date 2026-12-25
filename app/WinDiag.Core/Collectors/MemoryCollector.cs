@@ -129,7 +129,10 @@ public sealed class MemoryCollector : ICollector
         if (arr is not null)
         {
             var maxKb = arr.L("MaxCapacity");
-            g.Add(Loc.T("Slots / Capacidade máxima", "Slots / Maximum capacity"), $"{arr.L("MemoryDevices")} slots / {(maxKb is null ? Fmt.NA : Math.Round(maxKb.Value / 1048576d).ToString("0", Fmt.Culture))} GB");
+            var slotsTot = arr.L("MemoryDevices");
+            facts.RamSlotsTotal = slotsTot is > 0 ? (int)slotsTot.Value : null;
+            facts.RamMaxCapacityGB = maxKb is > 0 ? (int)Math.Round(maxKb.Value / 1048576d) : null;
+            g.Add(Loc.T("Slots / Capacidade máxima", "Slots / Maximum capacity"), $"{slotsTot} slots / {(maxKb is null ? Fmt.NA : Math.Round(maxKb.Value / 1048576d).ToString("0", Fmt.Culture))} GB");
         }
         if (pf is not null)
             g.Add("Pagefile", Loc.T($"{pf.S("Name")} | alocado {pf.L("AllocatedBaseSize")} MB | uso {pf.L("CurrentUsage")} MB | pico {pf.L("PeakUsage")} MB", $"{pf.S("Name")} | allocated {pf.L("AllocatedBaseSize")} MB | in use {pf.L("CurrentUsage")} MB | peak {pf.L("PeakUsage")} MB"));
@@ -145,13 +148,16 @@ public sealed class MemoryCollector : ICollector
         var t = g.Table(Loc.T("Pentes de memória", "Memory modules"), "Slot", Loc.T("Tamanho", "Size"), Loc.T("Tipo", "Type"), Loc.T("Nominal", "Rated"), Loc.T("Atual", "Current"), Loc.T("Tensão", "Voltage"), Loc.T("Fabricante", "Manufacturer"), "Part number", Loc.T("Série", "Serial"), Loc.T("Part number decodificado", "Decoded part number"), "Rank");
         var channels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int unrecognized = 0;
-        double installedBytes = 0;
+        long installedBytes = 0;
+        var formFactors = new List<string>();
         foreach (var s in sticks)
         {
             try
             {
                 var type = (int)(s.L("SMBIOSMemoryType") ?? 0) switch { 24 => "DDR3", 26 => "DDR4", 34 => "DDR5", var x => Loc.T("tipo ", "type ") + x };
-                var ff = (int)(s.L("FormFactor") ?? 0) switch { 8 => "DIMM", 12 => "SODIMM", var x => Loc.T("forma ", "form ") + x };
+                var ffCode = (int)(s.L("FormFactor") ?? 0);
+                var ff = ffCode switch { 8 => "DIMM", 12 => "SODIMM", var x => Loc.T("forma ", "form ") + x };
+                if (ffCode is 8 or 12) formFactors.Add(ff);
                 var cap = s.L("Capacity");
                 var volt = s.L("ConfiguredVoltage");
                 var rankV = s.L("Attributes");
@@ -178,10 +184,12 @@ public sealed class MemoryCollector : ICollector
         bool channelsKnown = sticks.Count > 0 && unrecognized == 0;
         if (installedBytes > 0)
         {
+            facts.RamInstalledMiB = installedBytes / 1048576L;
             facts.RamInstalledGB = Math.Round(installedBytes / 1073741824d, 2);
             g.Rows.RemoveAll(r => r.Label == totalLabel);
             g.Rows.Insert(0, new InfoRow { Label = totalLabel, Value = Loc.T($"{Fmt.Num(facts.RamInstalledGB)} GB instalados ({Fmt.Num(total)} GB visíveis ao Windows) / {Fmt.Num(avail)} GB disponíveis ({Fmt.Num(availPct, 1)}%)", $"{Fmt.Num(facts.RamInstalledGB)} GB installed ({Fmt.Num(total)} GB visible to Windows) / {Fmt.Num(avail)} GB available ({Fmt.Num(availPct, 1)}%)") });
         }
+        if (formFactors.Count > 0) facts.RamFormFactor = formFactors[0];
         double ramThr = facts.RamForThresholdGB;
 
         // Fatos para a Análise da plataforma
@@ -233,14 +241,23 @@ public sealed class MemoryCollector : ICollector
                 id: "memoria.below_rated",
                 simple: Loc.T("Sua memória está rodando mais devagar do que foi feita para rodar. Normalmente isso se corrige ligando o perfil XMP na BIOS.", "Your memory is running slower than it was built to. This is usually fixed by enabling the XMP profile in the BIOS."), guide: "Xmp");
         else if (sticks.Count > 0)
-            res.Find(Severity.Ok, Loc.T("Frequência da RAM", "RAM frequency"), Loc.T($"{sticks[0].L("ConfiguredClockSpeed")} MHz (igual ao nominal)", $"{sticks[0].L("ConfiguredClockSpeed")} MHz (same as rated)"), id: "memoria.ram_speed");
+            res.Find(Severity.Ok, Loc.T("Frequência da RAM", "RAM frequency"), Loc.T($"Adequada — {sticks[0].L("ConfiguredClockSpeed")} MHz (igual ao nominal)", $"Adequate — {sticks[0].L("ConfiguredClockSpeed")} MHz (same as rated)"), id: "memoria.ram_speed");
 
         if (total > 0 && (availPct < 20 || avail < 3))
+        {
+            bool isWork = facts.Profile == UsageProfile.Work;
+            var lowExplain = isWork
+                ? Loc.T("O valor já inclui o cache que o Windows libera sob demanda, então é memória realmente livre. Quando falta RAM, o Windows passa a usar o disco como memória, o que deixa a alternância de abas e programas bem mais lenta.", "The value already includes the cache that Windows releases on demand, so it is really free memory. When RAM runs out, Windows starts using the disk as memory, which makes switching tabs and programs much slower.")
+                : Loc.T("O valor já inclui o cache que o Windows libera sob demanda, então é memória realmente livre. Com o jogo aberto sobra menos ainda; quando falta RAM, o Windows passa a usar o disco como memória, o que causa engasgos fortes.", "The value already includes the cache that Windows releases on demand, so it is really free memory. With the game open even less remains; when RAM runs out, Windows starts using the disk as memory, which causes heavy stutters.");
+            var lowAction = isWork
+                ? Loc.T("Feche abas e aplicativos pesados que não precisa agora e repita a medição. A seção de processos lista os maiores consumidores.", "Close heavy tabs and apps you do not need right now and repeat the measurement. The processes section lists the biggest consumers.")
+                : Loc.T("Feche programas pesados (navegador, IDEs, launchers) antes de jogar. A seção de processos lista os maiores consumidores.", "Close heavy programs (browser, IDEs, launchers) before playing. The processes section lists the biggest consumers.");
+            var lowSimple = isWork
+                ? Loc.T("Sobra pouca memória livre agora. Quando ela acaba, o Windows usa o disco no lugar e o computador fica lento. Feche abas ou programas pesados e teste novamente.", "Little free memory is left right now. When it runs out, Windows uses the disk instead and the computer slows down. Close heavy tabs or programs and test again.")
+                : Loc.T("Sobra pouca memória livre. Quando ela acaba, o Windows usa o disco no lugar e o jogo pode travar. Feche programas antes de jogar.", "Little free memory is left. When it runs out, Windows uses the disk instead and the game may freeze. Close programs before playing.");
             res.Find(Severity.Aviso, Loc.T("Pouca memória disponível", "Low available memory"), Loc.T($"{Fmt.Num(avail)} GB disponíveis ({Fmt.Num(availPct, 1)}%)", $"{Fmt.Num(avail)} GB available ({Fmt.Num(availPct, 1)}%)"),
-                Loc.T("O valor já inclui o cache que o Windows libera sob demanda, então é memória realmente livre. Com o jogo aberto sobra menos ainda; quando falta RAM, o Windows passa a usar o disco como memória, o que causa engasgos fortes.", "The value already includes the cache that Windows releases on demand, so it is really free memory. With the game open even less remains; when RAM runs out, Windows starts using the disk as memory, which causes heavy stutters."),
-                Loc.T("Feche programas pesados (navegador, IDEs, launchers) antes de jogar. A seção de processos lista os maiores consumidores.", "Close heavy programs (browser, IDEs, launchers) before playing. The processes section lists the biggest consumers."), "", 80,
-                id: "memoria.low_available",
-                simple: Loc.T("Sobra pouca memória livre. Quando ela acaba, o Windows usa o disco no lugar e o jogo pode travar. Feche programas antes de jogar.", "Little free memory is left. When it runs out, Windows uses the disk instead and the game may freeze. Close programs before playing."));
+                lowExplain, lowAction, "", 80, id: "memoria.low_available", simple: lowSimple);
+        }
         else if (total > 0)
             res.Find(Severity.Ok, Loc.T("Memória disponível", "Available memory"), Loc.T($"{Fmt.Num(avail)} GB ({Fmt.Num(availPct, 1)}%) - inclui cache liberável", $"{Fmt.Num(avail)} GB ({Fmt.Num(availPct, 1)}%) - includes releasable cache"), id: "memoria.available");
 

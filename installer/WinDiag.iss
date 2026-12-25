@@ -81,9 +81,10 @@ Name: "{group}\{cm:UninstallProgram,WinDiag}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\WinDiag"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,WinDiag}"; Flags: nowait postinstall skipifsilent
+; O WinDiag exige elevacao (requireAdministrator no app.manifest); sem runascurrentuser o postinstall tenta abrir sem elevacao (erro 740).
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,WinDiag}"; Flags: nowait postinstall skipifsilent runascurrentuser
 ; Atualizacao iniciada pelo app (instalador chamado com /SILENT /RELAUNCH=1): reabre o WinDiag ao terminar.
-Filename: "{app}\{#MyAppExeName}"; Parameters: "--updated"; Flags: nowait skipifnotsilent; Check: RelaunchRequested
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--updated"; Flags: nowait skipifnotsilent runascurrentuser; Check: RelaunchRequested
 
 ; A desinstalacao remove apenas a pasta do programa. Preferencias (%AppData%\WinDiag) e historico
 ; (%LocalAppData%\WinDiag) ficam, a menos que o usuario aceite removê-los na pergunta abaixo.

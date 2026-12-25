@@ -87,6 +87,25 @@ public static class ReportWriter
         return all.Where(IsAnalysis).Concat(all.Where(r => !IsAnalysis(r))).ToList();
     }
 
+    /// <summary>Rótulo do perfil de uso no idioma atual.</summary>
+    /// <param name="profile">Perfil de uso.</param>
+    private static string ProfileLabel(UsageProfile profile) =>
+        profile == UsageProfile.Work ? Loc.T("Trabalho", "Work") : Loc.T("Jogos", "Gaming");
+
+    /// <summary>Título do resumo de destaques conforme o perfil de uso.</summary>
+    /// <param name="profile">Perfil de uso.</param>
+    private static string TopTitle(UsageProfile profile) =>
+        profile == UsageProfile.Work
+            ? Loc.T("Pontos de atenção prováveis para trabalho", "Likely attention points for work")
+            : Loc.T("Gargalos prováveis para jogos", "Likely bottlenecks for gaming");
+
+    /// <summary>Mensagem exibida quando não há destaques relevantes para o perfil de uso.</summary>
+    /// <param name="profile">Perfil de uso.</param>
+    private static string TopEmpty(UsageProfile profile) =>
+        profile == UsageProfile.Work
+            ? Loc.T("Nenhum ponto de atenção relevante identificado nas leituras.", "No relevant attention point identified in the readings.")
+            : Loc.T("Nenhum gargalo relevante identificado nas leituras.", "No relevant bottleneck identified in the readings.");
+
     /// <summary>Texto do modo de leitura (administrador ou usuário padrão). Importa porque a leitura sem administrador é parcial.</summary>
     /// <param name="e">Motor de varredura.</param>
     private static string Mode(ScanEngine e) =>
@@ -118,7 +137,9 @@ public static class ReportWriter
     internal static string BuildTxt(ScanEngine engine)
     {
         var results = Ordered(engine);
+        var profile = engine.Facts.Profile;
         var all = results.SelectMany(r => r.Findings).ToList();
+        var scopedAll = all.Where(f => ScopeRules.Matches(f.Scope, profile)).ToList();
         var sb = new StringBuilder();
         void L(string s = "") => sb.Append(s).Append("\r\n");
 
@@ -127,6 +148,7 @@ public static class ReportWriter
         L(" " + ReportTitle.ToUpper(Fmt.Culture));
         L(bar);
         L(Loc.T("Data:   ", "Date:   ") + DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss", Fmt.Culture));
+        L(Loc.T("Perfil: ", "Profile: ") + ProfileLabel(profile));
         L(Loc.T("Modo:   ", "Mode:   ") + Mode(engine));
         L(Loc.T("Aviso:  ", "Notice: ") + MaskNotice);
         L();
@@ -160,22 +182,24 @@ public static class ReportWriter
         L(bar);
         L(Loc.T(" DIAGNÓSTICO", " DIAGNOSIS"));
         L(bar);
-        var top = Bottlenecks.Top(all);
+        var top = Bottlenecks.Top(scopedAll, profile);
         L();
-        L(Loc.T("Gargalos prováveis para jogos (por impacto estimado):", "Likely bottlenecks for gaming (by estimated impact):"));
-        if (top.Count == 0) L(Loc.T("  Nenhum gargalo relevante identificado nas leituras.", "  No relevant bottleneck identified in the readings."));
+        L(profile == UsageProfile.Work
+            ? Loc.T("Pontos de atenção prováveis para trabalho (por impacto estimado):", "Likely attention points for work (by estimated impact):")
+            : Loc.T("Gargalos prováveis para jogos (por impacto estimado):", "Likely bottlenecks for gaming (by estimated impact):"));
+        if (top.Count == 0) L("  " + TopEmpty(profile));
         else for (int i = 0; i < top.Count; i++)
             {
                 var first = $"  {i + 1}. ";
                 L(ReportMask.Wrap($"[{top[i].SevLabel}] {ReportMask.Text(top[i].Title)} - {ReportMask.Text(top[i].Evidence)}", 78, first, Spaces(first.Length)));
             }
-        var c = Bottlenecks.Count(all);
+        var c = Bottlenecks.Count(scopedAll);
         L();
         L(Loc.T($"Contagem: {c.Ok} OK, {c.Info} informativo(s), {c.Aviso} aviso(s), {c.Atencao} atenção.", $"Count: {c.Ok} OK, {c.Info} informational, {c.Aviso} warning(s), {c.Atencao} attention."));
         L();
 
         int n2 = 0;
-        foreach (var f in Diag(all))
+        foreach (var f in Diag(scopedAll))
         {
             n2++;
             var first = $"{n2}. ";
@@ -187,7 +211,7 @@ public static class ReportWriter
         }
         if (n2 == 0) { L(Loc.T("Nenhum aviso ou ponto de atenção.", "No warnings or attention points.")); L(); }
 
-        var infos = all.Where(f => f.Sev == Severity.Info).ToList();
+        var infos = scopedAll.Where(f => f.Sev == Severity.Info).ToList();
         if (infos.Count > 0)
         {
             L(Loc.T("Notas informativas:", "Informational notes:"));
@@ -259,7 +283,9 @@ public static class ReportWriter
     internal static string BuildHtml(ScanEngine engine)
     {
         var results = Ordered(engine);
+        var profile = engine.Facts.Profile;
         var all = results.SelectMany(r => r.Findings).ToList();
+        var scopedAll = all.Where(f => ScopeRules.Matches(f.Scope, profile)).ToList();
         var analysis = results.FirstOrDefault(IsAnalysis);
         var rest = results.Where(r => !IsAnalysis(r)).ToList();
 
@@ -287,7 +313,7 @@ public static class ReportWriter
         L("</head>");
         L("<body>");
         L($"<header><h1>{E(ReportTitle)}</h1>");
-        L($"<p class=\"meta\"><span>{E(DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss", Fmt.Culture))}</span><span>{E(Mode(engine))}</span><span>{E(AppInfo.Title)}</span></p>");
+        L($"<p class=\"meta\"><span>{E(DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss", Fmt.Culture))}</span><span>{E(Loc.T("Perfil: ", "Profile: ") + ProfileLabel(profile))}</span><span>{E(Mode(engine))}</span><span>{E(AppInfo.Title)}</span></p>");
         L($"<p class=\"muted\">{E(MaskNotice)}</p></header>");
 
         for (int i = 0; i < tabs; i++)
@@ -303,9 +329,9 @@ public static class ReportWriter
 
         // Resumo
         L($"<section id=\"p{p++}\" class=\"panel\"><h2>{E(Loc.T("Resumo", "Summary"))}</h2>");
-        var top = Bottlenecks.Top(all);
-        L($"<h3>{E(Loc.T("Gargalos prováveis para jogos", "Likely bottlenecks for gaming"))}</h3>");
-        if (top.Count == 0) L($"<p>{E(Loc.T("Nenhum gargalo relevante identificado nas leituras.", "No relevant bottleneck identified in the readings."))}</p>");
+        var top = Bottlenecks.Top(scopedAll, profile);
+        L($"<h3>{E(TopTitle(profile))}</h3>");
+        if (top.Count == 0) L($"<p>{E(TopEmpty(profile))}</p>");
         else
         {
             L("<ol>");
@@ -313,12 +339,12 @@ public static class ReportWriter
                 L($"<li><span class=\"badge {SevClass(f.Sev)}\">{E(f.SevLabel)}</span> <b>{E(ReportMask.Text(f.Title))}</b> &ndash; {E(ReportMask.Text(f.Evidence))}</li>");
             L("</ol>");
         }
-        var c = Bottlenecks.Count(all);
+        var c = Bottlenecks.Count(scopedAll);
         L($"<p class=\"counts\"><span class=\"badge ok\">{c.Ok} OK</span> <span class=\"badge info\">{c.Info} {Loc.T("informativo(s)", "informational")}</span> <span class=\"badge warn\">{c.Aviso} {Loc.T("aviso(s)", "warning(s)")}</span> <span class=\"badge bad\">{c.Atencao} {Loc.T("atenção", "attention")}</span></p>");
         L($"<h3>{E(Loc.T("Verificações", "Checks"))}</h3>");
         L($"<div class=\"tw\"><table><thead><tr><th>{E(Loc.T("Seção", "Section"))}</th><th>{E(Loc.T("Gravidade", "Severity"))}</th><th>{E(Loc.T("Verificação", "Check"))}</th><th>{E(Loc.T("Evidência", "Evidence"))}</th></tr></thead><tbody>");
         foreach (var r in results)
-            foreach (var f in r.Findings)
+            foreach (var f in r.Findings.Where(f => ScopeRules.Matches(f.Scope, profile)))
                 L($"<tr><td>{E(ReportMask.Text(r.Title))}</td><td><span class=\"badge {SevClass(f.Sev)}\">{E(f.SevLabel)}</span></td><td>{E(ReportMask.Text(f.Title))}</td><td>{E(ReportMask.Text(f.Evidence))}</td></tr>");
         L("</tbody></table></div></section>");
 
@@ -327,7 +353,7 @@ public static class ReportWriter
         // Diagnóstico
         L($"<section id=\"p{p}\" class=\"panel\"><h2>{E(Loc.T("Diagnóstico", "Diagnosis"))}</h2>");
         int k = 0;
-        foreach (var f in Diag(all))
+        foreach (var f in Diag(scopedAll))
         {
             k++;
             L($"<div class=\"card {SevClass(f.Sev)}\"><h3>{k}. <span class=\"badge {SevClass(f.Sev)}\">{E(f.SevLabel)}</span> {E(ReportMask.Text(f.Title))}</h3>");
@@ -337,7 +363,7 @@ public static class ReportWriter
             L("</div>");
         }
         if (k == 0) L($"<p>{E(Loc.T("Nenhum aviso ou ponto de atenção.", "No warnings or attention points."))}</p>");
-        var infos = all.Where(f => f.Sev == Severity.Info).ToList();
+        var infos = scopedAll.Where(f => f.Sev == Severity.Info).ToList();
         if (infos.Count > 0)
         {
             L($"<h3>{E(Loc.T("Notas informativas", "Informational notes"))}</h3><ul>");

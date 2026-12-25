@@ -60,7 +60,7 @@ internal static class Operations
     {
         Task t;
         lock (Gate) t = _done.Task;
-        await Task.WhenAny(t, Task.Delay(timeout));
+        try { await t.WaitAsync(timeout); } catch (TimeoutException) { }
     }
 
     /// <summary>Avisa qual operação está rodando, em vez de iniciar outra.</summary>

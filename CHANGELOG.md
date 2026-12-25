@@ -4,6 +4,15 @@ All notable changes to WinDiag are documented in this file. The format is based 
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-25
+
+### Fixed
+- Installer: launch WinDiag elevated after setup (`runascurrentuser`), fixing Win32 error 740.
+- Process CPU %: normalize to total CPU capacity alongside logical-CPU equivalent.
+- Events: classify successful `volmgr 162` crash dump records as informational instead of disk errors and keep the event message in stability tables.
+- Reports & CLI: apply active usage profile (`Gaming`/`Work`) to HTML/TXT summaries and `--history`.
+- Memory & SSD S.M.A.R.T.: separate RAM speed from available capacity in analysis and label raw vs. normalized SSD wear scales (plus `MSFT_StorageReliabilityCounter.Wear`).
+
 ## [1.3.0] - 2026-11-13
 
 ### Added

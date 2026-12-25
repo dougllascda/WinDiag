@@ -133,13 +133,13 @@ public sealed class StorageCollector : ICollector
         facts.IsSystemSSD = letterDisk.TryGetValue('C', out var cd) && cd.Media == "SSD";
 
         // --- Contadores de confiabilidade ---
-        var rel = new Dictionary<string, (long? Temp, long? Hours)>();
+        var rel = new Dictionary<string, (long? Temp, long? Hours, long? Wear)>();
         try
         {
             foreach (var o in Wmi.Query("SELECT * FROM MSFT_StorageReliabilityCounter", StorageNs))
             {
                 var id = o.S("DeviceId");
-                if (id != null) rel[id] = (o.L("Temperature"), o.L("PowerOnHours"));
+                if (id != null) rel[id] = (o.L("Temperature"), o.L("PowerOnHours"), o.L("Wear"));
             }
         }
         catch (Exception ex) { res.Note(Loc.T("Contadores de confiabilidade: ", "Reliability counters: ") + ex.Message.Trim()); }
@@ -186,6 +186,13 @@ public sealed class StorageCollector : ICollector
                 g.Add(Loc.T("Horas ligado", "Power-on hours"), hrs is null ? null : $"{hrs} h");
                 g.Add(Loc.T("Número de série", "Serial number"), d.Serial);
 
+                if (d.Media == "SSD")
+                {
+                    var wearInfo = Smart.AssessSsdWear(d.Name, a, rc.Wear);
+                    if (wearInfo is not null)
+                        g.Add(Loc.T("Indicador de desgaste / vida (SSD)", "SSD wear / life indicator"), wearInfo.Summary);
+                }
+
                 var label = Loc.T($"Disco {d.Id} {d.Name}", $"Disk {d.Id} {d.Name}");
                 if (sm == null || a == null)
                 {
@@ -197,11 +204,14 @@ public sealed class StorageCollector : ICollector
                 }
 
                 smartRead = true;
-                var tb = g.Table("S.M.A.R.T.", "ID", Loc.T("Atributo", "Attribute"), Loc.T("Bruto", "Raw"), Loc.T("Valor/Pior", "Value/Worst"));
+                var tb = g.Table("S.M.A.R.T.", "ID", Loc.T("Atributo", "Attribute"), Loc.T("Bruto (fabricante)", "Raw (vendor)"), Loc.T("Normalizado / Pior", "Normalized / Worst"), Loc.T("Origem / Escala", "Source / Scale"));
                 foreach (var id in Smart.Names.Keys.OrderBy(k => k))
                 {
                     if (!a.TryGetValue(id, out var at)) continue;
-                    tb.AddRow(id, Smart.NameOf(id), Smart.RawShown(at).ToString(), $"{at.Value}/{at.Worst}");
+                    var scale = Smart.VendorSpecificRaw.Contains(id)
+                        ? Loc.T("ATA — específica do fabricante", "ATA — vendor-specific")
+                        : Loc.T("ATA — contador padrão", "ATA — standard counter");
+                    tb.AddRow(id, Smart.NameOf(id), Smart.RawShown(at).ToString(), $"{at.Value}/{at.Worst}", scale);
                 }
                 if (Smart.VendorSpecificRaw.Any(a.ContainsKey)) g.Notes.Add(Smart.VendorRawNoteText);
 

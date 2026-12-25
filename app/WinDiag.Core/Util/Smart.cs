@@ -33,6 +33,13 @@ public sealed class SmartHistoryEntry
 /// <param name="Attrs">Atributos por ID.</param>
 public sealed record SmartTable(string Instance, bool Predict, Dictionary<int, SmartAttr> Attrs);
 
+/// <summary>Avaliação de desgaste/vida útil de SSD separando origem, escala bruta e escala normalizada.</summary>
+/// <param name="Source">Origem da leitura (ex.: Windows ou ATA S.M.A.R.T.).</param>
+/// <param name="Summary">Texto descritivo com os valores disponíveis e respectivas escalas.</param>
+/// <param name="LifeConfirmed">true apenas quando a porcentagem de vida útil/desgaste tem interpretação confirmada.</param>
+/// <param name="RemainingLifePct">Porcentagem restante quando confirmada; null caso contrário.</param>
+public sealed record SmartWearAssessment(string Source, string Summary, bool LifeConfirmed, int? RemainingLifePct);
+
 /// <summary>Decodificação do S.M.A.R.T. bruto (ATA) e histórico de leituras para detectar atributos que crescem. Fonte: WMI root\wmi (exige administrador); o histórico fica em %ProgramData%\WinDiagMaint\smart_history.json.</summary>
 public static class Smart
 {
@@ -61,10 +68,48 @@ public static class Smart
     public static readonly int[] VendorSpecificRaw = { 177, 231, 233, 241 };
 
     /// <summary>Nota exibida quando há atributos de bruto específico do fabricante.</summary>
-    public const string VendorRawNote = "177/231/233/241: o bruto é específico do fabricante; use o valor normalizado (100 = novo).";
+    public const string VendorRawNote = "177/231/233/241: o valor bruto é específico do fabricante e a escala normalizada também pode variar; sem mapeamento validado para o modelo, não assuma porcentagem de vida útil.";
 
     /// <summary>Nota exibida (no idioma atual) quando há atributos de bruto específico do fabricante.</summary>
-    public static string VendorRawNoteText => Loc.T(VendorRawNote, "177/231/233/241: the raw value is vendor-specific; use the normalized value (100 = new).");
+    public static string VendorRawNoteText => Loc.T(VendorRawNote, "177/231/233/241: both raw and normalized scales are vendor-specific; without a validated model mapping, do not assume a remaining-life percentage.");
+
+    /// <summary>IDs ATA de desgaste/vida de SSD cuja escala varia conforme o fabricante e o modelo.</summary>
+    private static readonly int[] WearAttrIds = { 231, 177, 233 };
+
+    /// <summary>
+    /// Avalia o indicador de desgaste/vida de um SSD rotulando origem e escalas (bruto e normalizado).
+    /// Quando só há atributos ATA sem mapeamento validado para o modelo, mantém a vida útil como não confirmada.
+    /// </summary>
+    /// <param name="model">Modelo do SSD (para futura tabela de mapeamentos validados).</param>
+    /// <param name="ataAttrs">Atributos ATA S.M.A.R.T. lidos (pode ser null).</param>
+    /// <param name="windowsReliabilityWear">Valor <c>Wear</c> de <c>MSFT_StorageReliabilityCounter</c>, se disponível (0 a 100 = desgaste percentual).</param>
+    public static SmartWearAssessment? AssessSsdWear(string? model, IReadOnlyDictionary<int, SmartAttr>? ataAttrs, long? windowsReliabilityWear)
+    {
+        if (windowsReliabilityWear is >= 0 and <= 100)
+        {
+            int wear = (int)windowsReliabilityWear.Value;
+            int remaining = 100 - wear;
+            var source = "Windows (MSFT_StorageReliabilityCounter)";
+            var text = Loc.T(
+                $"Desgaste reportado: {wear}% (restante estimado: {remaining}%) | Origem: {source}",
+                $"Reported wear: {wear}% (estimated remaining: {remaining}%) | Source: {source}");
+            return new SmartWearAssessment(source, text, true, remaining);
+        }
+
+        if (ataAttrs is null) return null;
+        var found = new List<SmartAttr>();
+        foreach (var id in WearAttrIds)
+            if (ataAttrs.TryGetValue(id, out var attr)) found.Add(attr);
+        if (found.Count == 0) return null;
+
+        var parts = found.Select(a => Loc.T(
+            $"ID {a.Id} ({NameOf(a.Id)}): bruto={a.Raw}, normalizado={a.Value}, pior={a.Worst}",
+            $"ID {a.Id} ({NameOf(a.Id)}): raw={a.Raw}, normalized={a.Value}, worst={a.Worst}"));
+        var src = "ATA S.M.A.R.T. (" + string.Join("/", found.Select(a => "ID " + a.Id)) + ")";
+        var status = Loc.T("Vida útil não confirmada (sem mapeamento validado para este modelo)",
+            "Remaining life unconfirmed (no validated mapping for this model)");
+        return new SmartWearAssessment(src, $"{string.Join(" | ", parts)} — {status}", false, null);
+    }
 
     /// <summary>Nome do atributo (no idioma atual) ou "outro" / "other".</summary>
     /// <param name="id">ID do atributo S.M.A.R.T.</param>

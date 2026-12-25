@@ -64,10 +64,38 @@ public sealed class ProcessCollector : ICollector
         return SelfAndChildren(Environment.ProcessId, list);
     }
 
-    /// <summary>Rankings de CPU (amostra de 1 s entre duas leituras do TotalProcessorTime; 100% = uma thread inteira) e de RAM (working set). Processos protegidos sem leitura são ignorados. O WinDiag e seus filhos ficam fora.</summary>
+    /// <summary>Converte o percentual medido na escala de um processador lógico (100% = 1 thread) para a capacidade total da CPU (0% a 100%). Devolve null se a contagem de processadores lógicos for desconhecida.</summary>
+    /// <param name="perLogicalThreadPct">Uso medido na escala de 1 processador lógico.</param>
+    /// <param name="logicalProcessors">Quantidade de processadores lógicos ativos do sistema.</param>
+    internal static double? NormalizeCpuPct(double perLogicalThreadPct, int logicalProcessors) =>
+        logicalProcessors <= 0 ? null : Math.Clamp(Math.Max(0d, perLogicalThreadPct) / logicalProcessors, 0d, 100d);
+
+    /// <summary>Converte o percentual medido na escala de um processador lógico para o equivalente em processadores lógicos (ex.: 86% = 0,86).</summary>
+    /// <param name="perLogicalThreadPct">Uso medido na escala de 1 processador lógico.</param>
+    internal static double LogicalCoresEquivalent(double perLogicalThreadPct) =>
+        Math.Max(0d, perLogicalThreadPct) / 100d;
+
+    /// <summary>Formata o percentual da CPU total para exibição (ex.: 0%, 14,3%, 100%), ou "n/d" quando a contagem de processadores lógicos é desconhecida.</summary>
+    /// <param name="perLogicalThreadPct">Uso medido na escala de 1 processador lógico.</param>
+    /// <param name="logicalProcessors">Quantidade de processadores lógicos ativos do sistema.</param>
+    internal static string FormatTotalCpu(double perLogicalThreadPct, int logicalProcessors)
+    {
+        var pct = NormalizeCpuPct(perLogicalThreadPct, logicalProcessors);
+        if (pct is null) return Fmt.NA;
+        var val = Math.Round(pct.Value, 1);
+        return (Math.Abs(val - Math.Round(val)) < 0.05 ? Fmt.Num(val, 0) : Fmt.Num(val, 1)) + "%";
+    }
+
+    /// <summary>Formata a leitura preservada na unidade equivalente de processadores lógicos (ex.: "0,86 proc. lógico").</summary>
+    /// <param name="perLogicalThreadPct">Uso medido na escala de 1 processador lógico.</param>
+    internal static string FormatLogicalEquivalent(double perLogicalThreadPct) =>
+        Loc.T($"{Fmt.Num(LogicalCoresEquivalent(perLogicalThreadPct), 2)} proc. lógico", $"{Fmt.Num(LogicalCoresEquivalent(perLogicalThreadPct), 2)} logical CPU");
+
+    /// <summary>Rankings de CPU (amostra de 1 s entre duas leituras do TotalProcessorTime; normalizado pela capacidade total e com equivalente em proc. lógico) e de RAM (working set). Processos protegidos sem leitura são ignorados. O WinDiag e seus filhos ficam fora.</summary>
     static void Top(SectionResult res)
     {
         var skip = ExcludedPids();
+        int logical = Environment.ProcessorCount;
         var first = new Dictionary<int, (string Name, TimeSpan Cpu)>();
         foreach (var p in Process.GetProcesses())
         {
@@ -91,16 +119,31 @@ public sealed class ProcessCollector : ICollector
             catch (Exception) { /* processo encerrou durante a medição */ }
         }
         if (first.Count == 0) res.Note(Loc.T("CPU por processo: sem leitura", "CPU per process: no reading"));
-        var g = res.Group(Loc.T("Top 5 processos por CPU agora (100% = 1 thread inteira)", "Top 5 processes by CPU now (100% = 1 full thread)"));
-        var t = g.Table(Loc.T("Processos por CPU", "Processes by CPU"), Loc.T("Processo", "Process"), "PID", "CPU");
+        var g = res.Group(Loc.T("Top 5 processos por CPU na coleta (% da CPU total)", "Top 5 processes by CPU during collection (% of total CPU)"));
+        var t = g.Table(Loc.T("Processos por CPU", "Processes by CPU"), Loc.T("Processo", "Process"), "PID", Loc.T("CPU total", "Total CPU"), Loc.T("Equiv. proc. lógico", "Logical CPU equiv."));
         var top = rows.OrderByDescending(r => r.Pct).Take(5).ToList();
-        foreach (var r in top) t.AddRow(r.Name, r.Id, Fmt.Num(r.Pct, 0) + "%");
+        foreach (var r in top) t.AddRow(r.Name, r.Id, FormatTotalCpu(r.Pct, logical), FormatLogicalEquivalent(r.Pct));
         var av = top.FirstOrDefault(r => r.Pct >= 25 && SecurityCollector.AvProcRegex.IsMatch(r.Name));
         // Antivírus só é citado se estiver >= 25% de um núcleo; a varredura do próprio WinDiag pode causar isso, por isso o texto não afirma consumo constante.
         if (av.Name != null)
-            res.Find(Severity.Info, Loc.T("Antivírus usando CPU na coleta", "Antivirus using CPU during collection"), Loc.T($"{Regex.Replace(av.Name, @"#\d+$", "")} com {Fmt.Num(av.Pct, 0)}% de CPU", $"{Regex.Replace(av.Name, @"#\d+$", "")} at {Fmt.Num(av.Pct, 0)}% CPU"),
-                Loc.T("O antivírus estava entre os processos mais pesados no momento da coleta. É comum ele varrer o próprio utilitário enquanto ele roda, então isso não prova consumo constante. Se aparecer também na captura durante o jogo, aí sim pesa.", "The antivirus was among the heaviest processes at the time of collection. It is common for it to scan this utility while it runs, so this does not prove constant consumption. If it also shows up in the capture during gameplay, then it matters."),
-                Loc.T("Repita a coleta; se continuar alto, verifique se há varredura agendada ou atualização do antivírus em andamento.", "Repeat the collection; if it stays high, check whether a scheduled scan or an antivirus update is in progress."), id: "processos.av_cpu");
+        {
+            var avName = Regex.Replace(av.Name, @"#\d+$", "");
+            var avTotal = NormalizeCpuPct(av.Pct, logical);
+            var avEvid = avTotal is not null
+                ? Loc.T($"{avName} usando {FormatTotalCpu(av.Pct, logical)} da CPU total ({FormatLogicalEquivalent(av.Pct)}) na coleta",
+                    $"{avName} using {FormatTotalCpu(av.Pct, logical)} of total CPU ({FormatLogicalEquivalent(av.Pct)}) during collection")
+                : Loc.T($"{avName} com {Fmt.Num(av.Pct, 0)}% (100% = 1 proc. lógico; % total indisponível) na coleta",
+                    $"{avName} at {Fmt.Num(av.Pct, 0)}% (100% = 1 logical CPU; total % unavailable) during collection");
+            var avSimple = avTotal is not null
+                ? Loc.T($"Durante esta coleta, o antivírus ({avName}) usou {FormatTotalCpu(av.Pct, logical)} da capacidade total do processador. Isso é só uma leitura do momento e não prova uso constante.",
+                    $"During this collection, the antivirus ({avName}) used {FormatTotalCpu(av.Pct, logical)} of the processor's total capacity. This is only a point-in-time reading and does not prove constant usage.")
+                : Loc.T($"Durante esta coleta, o antivírus ({avName}) esteve entre os processos mais ativos. Isso é só uma leitura do momento e não prova uso constante.",
+                    $"During this collection, the antivirus ({avName}) was among the most active processes. This is only a point-in-time reading and does not prove constant usage.");
+            res.Find(Severity.Info, Loc.T("Antivírus usando CPU na coleta", "Antivirus using CPU during collection"), avEvid,
+                Loc.T("O antivírus estava entre os processos mais pesados no momento da coleta. É comum ele varrer o próprio utilitário enquanto ele roda, então isso não prova consumo constante. Se aparecer também na captura durante o uso, aí sim pesa.", "The antivirus was among the heaviest processes at the time of collection. It is common for it to scan this utility while it runs, so this does not prove constant consumption. If it also shows up during capture while in use, then it matters."),
+                Loc.T("Repita a coleta; se continuar alto, verifique se há varredura agendada ou atualização do antivírus em andamento.", "Repeat the collection; if it stays high, check whether a scheduled scan or an antivirus update is in progress."), id: "processos.av_cpu",
+                simple: avSimple);
+        }
 
         var g2 = res.Group(Loc.T("Top 8 processos por RAM", "Top 8 processes by RAM"));
         var t2 = g2.Table(Loc.T("Processos por RAM", "Processes by RAM"), Loc.T("Processo", "Process"), "PID", "Working set");

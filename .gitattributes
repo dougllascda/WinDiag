@@ -12,3 +12,4 @@
 *.png binary
 *.bmp binary
 *.jpg binary
+*.iss linguist-vendored

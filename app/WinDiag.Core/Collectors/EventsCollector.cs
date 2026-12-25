@@ -35,13 +35,29 @@ public sealed class EventsCollector : ICollector
         return res;
     }
 
-    /// <summary>Classifica um evento pelo provedor/ID e devolve (categoria, significado em pt-BR). Categoria "OTHER" e texto vazio quando não reconhecido.</summary>
+    /// <summary>Regex que identifica indicação explícita de falha em mensagens de geração de despejo (<c>volmgr</c>).</summary>
+    private static readonly Regex DumpFailureRegex = new(@"\b(falh\w*|fail\w*|erro\w*|error\w*|unable|não foi possível|nao foi possivel)\b", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    /// <summary>true se o evento é um registro <c>volmgr 162</c> de geração bem-sucedida de arquivo de despejo (crash dump), que não deve ser classificado como falha de disco.</summary>
+    /// <param name="provider">Nome do provedor do evento.</param>
+    /// <param name="id">ID do evento.</param>
+    /// <param name="msg">Mensagem formatada (pode ser vazia).</param>
+    internal static bool IsSuccessfulDumpEvent(string provider, int id, string msg) =>
+        string.Equals(provider, "volmgr", StringComparison.OrdinalIgnoreCase)
+        && id == 162
+        && !DumpFailureRegex.IsMatch(msg ?? "");
+
+    /// <summary>Classifica um evento pelo provedor/ID e devolve (categoria, significado no idioma atual). Categoria "OTHER" e texto vazio quando não reconhecido.</summary>
     /// <param name="provider">Nome do provedor do evento.</param>
     /// <param name="id">ID do evento.</param>
     /// <param name="msg">Mensagem formatada (pode ser vazia).</param>
     public static (string Kind, string Text) Explain(string provider, int id, string msg)
     {
         const RegexOptions I = RegexOptions.IgnoreCase;
+        if (IsSuccessfulDumpEvent(provider, id, msg))
+            return ("DUMP_OK", Loc.T("O arquivo de despejo (crash dump) foi gerado com êxito após uma parada do sistema. Isso é um registro informativo de diagnóstico e, sozinho, não indica falha de disco.", "The crash dump file was generated successfully after a system stop. This is diagnostic information and, by itself, does not indicate a disk failure."));
+        if (string.Equals(provider, "volmgr", StringComparison.OrdinalIgnoreCase) && id == 161)
+            return ("DUMP_FAIL", Loc.T("O Windows não conseguiu gerar o arquivo de despejo (crash dump) após uma parada. Pode indicar falta de espaço, pagefile desativado ou problema no volume de destino.", "Windows could not generate the crash dump file after a stop. This may indicate low disk space, a disabled pagefile or an issue on the target volume."));
         if (provider == "Service Control Manager" && Regex.IsMatch(msg, @"VMSP|Virtualiza|hipervisor|hypervisor|Hyper-V|Nested|vmcompute|WSL|M.quina Virtual", I))
             return ("VIRT", Loc.T("Falha ao iniciar serviço ligado à virtualização (Hyper-V/VM/WSL). Em geral não afeta jogos; costuma vir de ordem de inicialização ou recursos de virtualização incompletos.", "Failure starting a virtualization-related service (Hyper-V/VM/WSL). It usually does not affect games; it often comes from startup order or incomplete virtualization features."));
         if (provider == "Service Control Manager")
@@ -148,7 +164,7 @@ public sealed class EventsCollector : ICollector
         g.Add(Loc.T("Erros (nível 1 ou 2)", "Errors (level 1 or 2)"), total);
         if (capped) g.Notes.Add(Loc.T($"A leitura para em {BootCap} eventos por log; o total real pode ser maior.", $"Reading stops at {BootCap} events per log; the real total may be higher."));
         var tb = g.Table(Loc.T("Erros agrupados (12 mais frequentes)", "Grouped errors (12 most frequent)"), Loc.T("Qtd", "Count"), Loc.T("Registro", "Log"), Loc.T("Fonte", "Source"), "ID", Loc.T("Último", "Last"), Loc.T("Mensagem", "Message"), Loc.T("Significado", "Meaning"));
-        int virt = 0, other = 0;
+        int virt = 0, dumpOk = 0, other = 0;
         var groups = events.GroupBy(e => e.Provider + "|" + e.Id).OrderByDescending(x => x.Count()).Take(12);
         foreach (var grp in groups)
         {
@@ -156,11 +172,25 @@ public sealed class EventsCollector : ICollector
             var msg = Clean(e.Message(), 150);
             var x = Explain(e.Provider, e.Id, msg);
             tb.AddRow(grp.Count(), e.Log, e.Provider, e.Id, e.Time.ToString("HH:mm:ss"), msg, x.Text);
-            if (x.Kind == "VIRT") virt += grp.Count(); else other += grp.Count();
+            if (x.Kind == "VIRT") virt += grp.Count();
+            else if (x.Kind == "DUMP_OK") dumpOk += grp.Count();
+            else other += grp.Count();
         }
         if (other == 0)
-            res.Find(Severity.Info, Loc.T("Erros desde o boot", "Errors since boot"), Loc.T($"{virt} erro(s) de serviços de virtualização", $"{virt} virtualization service error(s)"),
-                Loc.T("São falhas de inicialização de serviços da pilha de virtualização. Não costumam afetar jogos.", "These are startup failures of virtualization stack services. They do not usually affect games."), id: "eventos.boot_errors");
+        {
+            var infoEvid = dumpOk > 0 && virt > 0
+                ? Loc.T($"{virt} erro(s) de serviços de virtualização e {dumpOk} registro(s) de despejo gerado", $"{virt} virtualization service error(s) and {dumpOk} generated crash dump record(s)")
+                : dumpOk > 0
+                    ? Loc.T($"{dumpOk} registro(s) informativo(s) de despejo gerado com êxito", $"{dumpOk} informational generated crash dump record(s)")
+                    : Loc.T($"{virt} erro(s) de serviços de virtualização", $"{virt} virtualization service error(s)");
+            var infoTitle = dumpOk > 0 && virt == 0
+                ? Loc.T("Arquivo de despejo gerado", "Crash dump generated")
+                : Loc.T("Erros desde o boot", "Errors since boot");
+            var infoExplain = dumpOk > 0 && virt == 0
+                ? Loc.T("O arquivo de despejo (crash dump) foi gerado com êxito. Esse registro é informativo e, sozinho, não indica falha de disco.", "The crash dump file was generated successfully. This record is informational and, by itself, does not indicate a disk failure.")
+                : Loc.T("São falhas de inicialização de serviços da pilha de virtualização. Não costumam afetar jogos.", "These are startup failures of virtualization stack services. They do not usually affect games.");
+            res.Find(Severity.Info, infoTitle, infoEvid, infoExplain, id: "eventos.boot_errors");
+        }
         else
             res.Find(Severity.Aviso, Loc.T("Erros desde o boot", "Errors since boot"), Loc.T($"{total} evento(s) de erro; veja a lista acima", $"{total} error event(s); see the list above"),
                 Loc.T("Erros registrados desde que o PC ligou. A fonte e o ID acima indicam o componente.", "Errors logged since the PC was turned on. The source and ID above indicate the component."),
@@ -185,21 +215,47 @@ public sealed class EventsCollector : ICollector
             Regex.IsMatch(e.Provider, "WHEA", RegexOptions.IgnoreCase) ||
             (Regex.IsMatch(e.Provider, "Kernel-Power", RegexOptions.IgnoreCase) && e.Id == 41)).ToList();
 
+        var items = ev.Select(e => (e.Provider, e.Id, e.Level, e.Time, Message: Clean(e.Message(), 150))).ToList();
+        EvaluateStability(res, items, capped);
+    }
+
+    /// <summary>Avalia os eventos de estabilidade já lidos, preservando a mensagem técnica original e separando registros informativos <c>volmgr 162</c> (despejo gerado com êxito) de alertas reais de disco ou estabilidade.</summary>
+    /// <param name="res">Seção de eventos em construção.</param>
+    /// <param name="events">Eventos filtrados de estabilidade.</param>
+    /// <param name="capped">true se a leitura atingiu o teto de eventos.</param>
+    internal static void EvaluateStability(SectionResult res, IReadOnlyList<(string Provider, int Id, int Level, DateTime Time, string Message)> events, bool capped)
+    {
         var g = res.Group(Loc.T("Eventos ligados a engasgos (7 dias)", "Events related to stutters (7 days)"));
-        if (ev.Count == 0)
+        if (events.Count == 0)
         {
             g.Add(Loc.T("Resultado", "Result"), Loc.T("nenhum evento de TDR de vídeo, I/O de disco, WHEA ou desligamento inesperado", "no video TDR, disk I/O, WHEA or unexpected shutdown events"));
             res.Find(Severity.Ok, Loc.T("Eventos de estabilidade (7 dias)", "Stability events (7 days)"), Loc.T("Sem TDR, erros de disco, WHEA ou Kernel-Power 41", "No TDR, disk errors, WHEA or Kernel-Power 41"), id: "eventos.stability");
             return;
         }
 
-        var tb = g.Table(Loc.T("Eventos agrupados", "Grouped events"), Loc.T("Qtd", "Count"), Loc.T("Fonte", "Source"), "ID", Loc.T("Último", "Last"), Loc.T("Significado", "Meaning"));
-        foreach (var grp in ev.GroupBy(e => e.Provider + "|" + e.Id).OrderByDescending(x => x.Count()))
+        var tb = g.Table(Loc.T("Eventos agrupados", "Grouped events"), Loc.T("Qtd", "Count"), Loc.T("Fonte", "Source"), "ID", Loc.T("Último", "Last"), Loc.T("Mensagem", "Message"), Loc.T("Significado", "Meaning"));
+        int dumpOkCount = 0;
+        int realCount = 0;
+        foreach (var grp in events.GroupBy(e => e.Provider + "|" + e.Id).OrderByDescending(x => x.Count()))
         {
             var e = grp.First();
-            tb.AddRow(grp.Count(), e.Provider, e.Id, e.Time.ToString(Loc.IsPt ? "dd/MM HH:mm" : "MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture), Explain(e.Provider, e.Id, "").Text);
+            var msg = Clean(e.Message, 150);
+            var x = Explain(e.Provider, e.Id, msg);
+            tb.AddRow(grp.Count(), e.Provider, e.Id, e.Time.ToString(Loc.IsPt ? "dd/MM HH:mm" : "MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture), msg, x.Text);
+            if (x.Kind == "DUMP_OK") dumpOkCount += grp.Count();
+            else realCount += grp.Count();
         }
-        var cnt = capped ? $"{StabilityCap}+" : ev.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        if (dumpOkCount > 0)
+            res.Find(Severity.Info, Loc.T("Arquivo de despejo gerado (7 dias)", "Crash dump generated (7 days)"),
+                Loc.T($"{dumpOkCount} registro(s) volmgr 162 de despejo gerado com êxito", $"{dumpOkCount} volmgr 162 record(s) of a crash dump generated successfully"),
+                Loc.T("O arquivo de despejo (crash dump) foi gerado com êxito após uma parada do sistema. Isso é apenas informativo e, sozinho, não indica falha de armazenamento.", "The crash dump file was generated successfully after a system stop. This is informational only and, by itself, does not indicate a storage failure."),
+                id: "eventos.dump_generated",
+                simple: Loc.T("O Windows registrou que conseguiu salvar um arquivo de diagnóstico após uma parada anterior. Isso não indica defeito no disco.", "Windows recorded that it saved a diagnostic file after a previous stop. This does not indicate a disk defect."));
+
+        if (realCount == 0) return;
+
+        var cnt = capped ? $"{StabilityCap}+" : realCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
         res.Find(Severity.Aviso, Loc.T("Eventos de estabilidade (7 dias)", "Stability events (7 days)"), Loc.T($"{cnt} evento(s) relacionados a driver de vídeo, disco ou hardware", $"{cnt} event(s) related to the video driver, disk or hardware"),
             Loc.T("Esses eventos estão ligados a travadas e instabilidade. Veja o significado de cada grupo acima.", "These events are linked to freezes and instability. See the meaning of each group above."),
             Loc.T("Se houver TDR de vídeo, atualize/reinstale o driver e verifique energia e temperatura. Se houver erro de disco, verifique cabo SATA e S.M.A.R.T.", "If there is a video TDR, update/reinstall the driver and check power and temperature. If there is a disk error, check the SATA cable and S.M.A.R.T."), id: "eventos.stability",

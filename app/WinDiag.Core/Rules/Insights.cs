@@ -376,6 +376,15 @@ public static class Insights
         {
             bool belowRated = rated is { } r0 && r0 - c >= 150;
             bool atMax = max is { } m0 && c >= m0 - 100;
+            bool lowCapacity = (f.RamGB > 0 && (f.AvailPct < 20 || f.AvailGB < 3)) || (f.RamForThresholdGB > 0 && f.RamForThresholdGB <= 8);
+            string capNoteAction = lowCapacity
+                ? Loc.T(" Isso vale apenas para a velocidade dos módulos; a capacidade livre de memória está baixa e pode exigir redução de uso ou avaliação de expansão.",
+                    " This applies only to module speed; available memory capacity is low and may require reducing usage or evaluating an upgrade.")
+                : "";
+            string capNoteSimple = lowCapacity
+                ? Loc.T(" Isso vale só para a velocidade: a memória disponível está baixa e pode precisar de mais capacidade.",
+                    " This applies only to speed: available memory is low and may need more capacity.")
+                : "";
             string cpuS = Short(f.CpuName);
             string chipS = chip?.Name ?? Loc.T("o chipset", "the chipset");
             string ev = $"{c} MT/s" + (rated is null ? "" : Loc.T($" (nominal dos pentes {rated} MT/s)", $" (module rated {rated} MT/s)"))
@@ -389,13 +398,13 @@ public static class Insights
             if (belowRated && locked && max is { } mx)
             {
                 if (atMax)
-                    res.Find(Severity.Ok, Loc.T("RAM no máximo da plataforma", "RAM at the platform maximum"), ev,
-                        Lim(Loc.T($"processador e chipset. O {cpuS} suporta oficialmente {typeTxt}-{mx} e a {chipS} não permite overclock de memória, então a RAM já está no máximo que a CPU suporta (os pentes aguentam {rated} MT/s, mas a plataforma não usa). RAM mais rápida não ajudaria sem trocar a CPU. Não é problema.",
-                            $"processor and chipset. The {cpuS} officially supports {typeTxt}-{mx} and the {chipS} does not allow memory overclocking, so the RAM is already at the maximum the CPU supports (the modules can do {rated} MT/s, but the platform does not use it). Faster RAM would not help without replacing the CPU. This is not a problem.")),
-                        Loc.T($"O que dá para melhorar: nada na RAM atual.{upRam} Ganho esperado: pequeno e dependente do jogo; não medido.",
-                            $"What can be improved: nothing on the current RAM.{upRam} Expected gain: small and game-dependent; not measured."), id: "analise.ram_at_max",
-                        simple: Loc.T("Sua memória já roda na velocidade máxima que o processador aceita. Não há o que melhorar aqui.",
-                            "Your memory already runs at the maximum speed the processor accepts. There is nothing to improve here."));
+                    res.Find(Severity.Ok, Loc.T("Frequência da RAM no máximo da plataforma", "RAM frequency at the platform maximum"), ev,
+                        Lim(Loc.T($"processador e chipset. O {cpuS} suporta oficialmente {typeTxt}-{mx} e a {chipS} não permite overclock de memória, então a frequência da RAM já está no máximo que a CPU suporta (os pentes aguentam {rated} MT/s, mas a plataforma não usa). RAM mais rápida não ajudaria sem trocar a CPU. Não é problema de velocidade.",
+                            $"processor and chipset. The {cpuS} officially supports {typeTxt}-{mx} and the {chipS} does not allow memory overclocking, so the RAM frequency is already at the maximum the CPU supports (the modules can do {rated} MT/s, but the platform does not use it). Faster RAM would not help without replacing the CPU. This is not a speed problem.")),
+                        Loc.T($"O que dá para melhorar: nada na velocidade da RAM atual.{upRam}{capNoteAction} Ganho esperado: pequeno e dependente do uso; não medido.",
+                            $"What can be improved: nothing on the current RAM speed.{upRam}{capNoteAction} Expected gain: small and workload-dependent; not measured."), id: "analise.ram_at_max",
+                        simple: Loc.T($"A velocidade da sua memória já está no máximo que o processador aceita.{capNoteSimple}",
+                            $"Your memory speed is already at the maximum the processor accepts.{capNoteSimple}"));
                 else
                     res.Find(Severity.Aviso, Loc.T("RAM abaixo do máximo da CPU", "RAM below the CPU maximum"), ev,
                         Lim(Loc.T($"configuração da BIOS. A {chipS} não permite overclock, mas a CPU suporta oficialmente {typeTxt}-{mx} e a memória está mais lenta que isso.",
@@ -439,17 +448,17 @@ public static class Insights
             else if (atMax)
             {
                 string tail = locked
-                    ? Loc.T($"a {chipS} não permite overclock de memória, então RAM mais rápida não ajudaria sem trocar a CPU. Não é problema.",
-                        $"the {chipS} does not allow memory overclocking, so faster RAM would not help without replacing the CPU. This is not a problem.")
+                    ? Loc.T($"a {chipS} não permite overclock de memória, então RAM mais rápida não ajudaria sem trocar a CPU. Não é problema de velocidade.",
+                        $"the {chipS} does not allow memory overclocking, so faster RAM would not help without replacing the CPU. This is not a speed problem.")
                     : chip is null ? Loc.T("acima disso só em overclock (XMP), fora da especificação da CPU.", "beyond that only with overclocking (XMP), outside the CPU specification.")
                     : Loc.T($"acima disso só em overclock (XMP/DOCP), fora da especificação da CPU; a {chipS} permite.", $"beyond that only with overclocking (XMP/DOCP), outside the CPU specification; the {chipS} allows it.");
-                res.Find(Severity.Ok, Loc.T("RAM no máximo da plataforma", "RAM at the platform maximum"), ev,
-                    Lim(Loc.T($"{(locked ? "processador e chipset" : "processador")}. O {cpuS} suporta oficialmente {typeTxt}-{max} e a RAM já está no máximo que a CPU suporta; {tail}",
-                        $"{(locked ? "processor and chipset" : "processor")}. The {cpuS} officially supports {typeTxt}-{max} and the RAM is already at the maximum the CPU supports; {tail}")),
-                    Loc.T($"O que dá para melhorar: nada na RAM atual.{upRam} Ganho esperado: pequeno e dependente do jogo; não medido.",
-                        $"What can be improved: nothing on the current RAM.{upRam} Expected gain: small and game-dependent; not measured."), id: "analise.ram_at_max",
-                    simple: Loc.T("Sua memória já roda na velocidade máxima que o processador aceita. Não há o que melhorar aqui.",
-                        "Your memory already runs at the maximum speed the processor accepts. There is nothing to improve here."));
+                res.Find(Severity.Ok, Loc.T("Frequência da RAM no máximo da plataforma", "RAM frequency at the platform maximum"), ev,
+                    Lim(Loc.T($"{(locked ? "processador e chipset" : "processador")}. O {cpuS} suporta oficialmente {typeTxt}-{max} e a frequência da RAM já está no máximo que a CPU suporta; {tail}",
+                        $"{(locked ? "processor and chipset" : "processor")}. The {cpuS} officially supports {typeTxt}-{max} and the RAM frequency is already at the maximum the CPU supports; {tail}")),
+                    Loc.T($"O que dá para melhorar: nada na velocidade da RAM atual.{upRam}{capNoteAction} Ganho esperado: pequeno e dependente do uso; não medido.",
+                        $"What can be improved: nothing on the current RAM speed.{upRam}{capNoteAction} Expected gain: small and workload-dependent; not measured."), id: "analise.ram_at_max",
+                    simple: Loc.T($"A velocidade da sua memória já está no máximo que o processador aceita.{capNoteSimple}",
+                        $"Your memory speed is already at the maximum the processor accepts.{capNoteSimple}"));
             }
             else if (max is { } mx3)
             {
