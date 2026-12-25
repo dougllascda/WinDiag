@@ -15,11 +15,14 @@ using WinDiag.Core.Live;
 //   WinDiag.Cli --dump [arquivo.json]   varredura completa em JSON (stdout se sem arquivo); resumo por seção em stderr
 //   WinDiag.Cli --history               nota, plano de ação e diff com a última leitura gravada (não grava nada)
 //   WinDiag.Cli --live [n]              n amostras ao vivo (padrão 3), uma por segundo
+//   WinDiag.Cli --replay-session <arq.json> [depois.json]  reanalisa sessão salva ou compara Antes x Depois (somente leitura)
 //   WinDiag.Cli --sensors [n]           n leituras do hub de sensores (padrão 1): status + leituras
 //   WinDiag.Cli --fixes                 estado de cada otimização do catálogo
 //   WinDiag.Cli --dry-enable ID         simula ligar a otimização ID (nada é gravado)
 //   WinDiag.Cli --dry-disable ID        simula desligar a otimização ID a partir do snapshot que a aplicou
 //   WinDiag.Cli --tools                  lista as ferramentas; --dry-tool ID simula uma delas
+//   WinDiag.Cli --audit                  auditoria somente leitura de persistência, serviços, tarefas e processos ocultos
+//   WinDiag.Cli --dry-cleanup            simula (Dry-Run) a limpeza segura sobre os candidatos detectados (nada é alterado)
 //   WinDiag.Cli --check-update | --download-update   consulta/baixa a última versão (rede, só quando pedido; não aplica)
 Console.OutputEncoding = Encoding.UTF8;
 WinDiag.Core.Model.UsageProfile? profileOverride = null;
@@ -66,6 +69,134 @@ if (args.Length > 0 && args[0] == "--live")
         Console.WriteLine(JsonSerializer.Serialize(sampler.Sample(), opts));
         Thread.Sleep(1000);
     }
+    return 0;
+}
+
+// --replay-session <arq.json> [depois.json]  reanalisa sessão salva (ou compara Antes x Depois; 100% somente leitura)
+if (args.Length > 0 && args[0] == "--replay-session")
+{
+    if (args.Length < 2 || string.IsNullOrWhiteSpace(args[1]))
+    {
+        Console.Error.WriteLine(Loc.T("uso: WinDiag.Cli --replay-session <arq.json> [depois.json]",
+            "usage: WinDiag.Cli --replay-session <file.json> [after.json]"));
+        return 1;
+    }
+    if (!File.Exists(args[1]))
+    {
+        Console.Error.WriteLine(Loc.T("Arquivo não encontrado: ", "File not found: ") + args[1]);
+        return 1;
+    }
+    if (args.Length > 2 && (string.IsNullOrWhiteSpace(args[2]) || !File.Exists(args[2])))
+    {
+        Console.Error.WriteLine(Loc.T("Arquivo não encontrado: ", "File not found: ") + args[2]);
+        return 1;
+    }
+
+    CaptureSession before;
+    try
+    {
+        before = SessionStore.Load(args[1]);
+    }
+    catch (NotSupportedException ex)
+    {
+        Console.Error.WriteLine(Loc.T("Versão de sessão não suportada: ", "Unsupported session version: ") + ex.Message);
+        return 2;
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine(Loc.T("Falha ao carregar sessão: ", "Failed to load session: ") + ex.Message);
+        return 2;
+    }
+
+    CaptureSession? after = null;
+    if (args.Length > 2)
+    {
+        try
+        {
+            after = SessionStore.Load(args[2]);
+        }
+        catch (NotSupportedException ex)
+        {
+            Console.Error.WriteLine(Loc.T("Versão de sessão não suportada: ", "Unsupported session version: ") + ex.Message);
+            return 2;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(Loc.T("Falha ao carregar segunda sessão: ", "Failed to load second session: ") + ex.Message);
+            return 2;
+        }
+    }
+
+    static string FmtGb(double? v) => v.HasValue ? $"{Fmt.Num(v.Value, 2)} GB" : Fmt.NA;
+    static string FmtPct(double? v) => v.HasValue ? $"{Fmt.Num(v.Value, 1)}%" : Fmt.NA;
+    static string FmtMs(double? v) => v.HasValue ? $"{Fmt.Num(v.Value, 1)} ms" : Fmt.NA;
+
+    var rep = WorkSessionAnalyzer.Analyze(before);
+    Console.WriteLine(Loc.T($"Sessão {rep.SessionId} | perfil={rep.Profile} | amostras válidas={rep.ValidSamples}",
+        $"Session {rep.SessionId} | profile={rep.Profile} | valid samples={rep.ValidSamples}"));
+    Console.WriteLine(Loc.T($"  RAM disponível (mediana): {FmtGb(rep.MedianAvailableMemoryGB)} ({FmtPct(rep.MedianAvailableMemoryPct)}) | RAM < 10% (seg. únicos): {rep.UniqueSecondsBelowLowMemory} s",
+        $"  Available RAM (median): {FmtGb(rep.MedianAvailableMemoryGB)} ({FmtPct(rep.MedianAvailableMemoryPct)}) | RAM < 10% (unique sec): {rep.UniqueSecondsBelowLowMemory} s"));
+    Console.WriteLine(Loc.T($"  Latência leitura disco P95: {FmtMs(rep.DiskReadLatencyP95Ms)} | marcações: {rep.MarkerCount}",
+        $"  Disk read latency P95: {FmtMs(rep.DiskReadLatencyP95Ms)} | markers: {rep.MarkerCount}"));
+    if (rep.MarkerReports.Count > 0)
+    {
+        foreach (var m in rep.MarkerReports)
+        {
+            var ts = TimeSpan.FromMilliseconds(Math.Max(0L, m.OffsetMs)).ToString(@"mm\:ss", System.Globalization.CultureInfo.InvariantCulture);
+            var mVerdict = m.InsufficientData
+                ? Loc.T("dados insuficientes", "insufficient data")
+                : m.PriorityHigh
+                    ? Loc.T("alerta alto", "high alert")
+                    : m.LowMemoryAlert
+                        ? Loc.T("alerta pouca RAM", "low-RAM alert")
+                        : Loc.T("sem alerta", "no alert");
+            Console.WriteLine($"  #{m.MarkerIndex + 1} [{ts}] ({mVerdict}) {m.SimpleTitle}");
+            Console.WriteLine($"      {m.SimpleSummary}");
+        }
+    }
+    else if (!string.IsNullOrEmpty(rep.UnmarkedPeakSummary))
+    {
+        Console.WriteLine("  " + rep.UnmarkedPeakSummary);
+    }
+    if (!string.IsNullOrEmpty(rep.SharedMemoryCaveat))
+        Console.WriteLine(Loc.T("  Nota: ", "  Note: ") + rep.SharedMemoryCaveat);
+
+    if (after is not null)
+    {
+        var cmp = SessionComparator.Compare(before, after);
+        var verdictText = cmp.Verdict switch
+        {
+            ComparisonVerdict.Improved => Loc.T("Melhorou", "Improved"),
+            ComparisonVerdict.Worsened => Loc.T("Piorou", "Worsened"),
+            ComparisonVerdict.Mixed => Loc.T("Misto", "Mixed"),
+            _ => Loc.T("Inconclusivo", "Inconclusive"),
+        };
+        var compatText = cmp.Compatible
+            ? Loc.T("sim", "yes")
+            : Loc.T("não", "no") + (string.IsNullOrEmpty(cmp.IncompatibleReason) ? "" : $" ({cmp.IncompatibleReason})");
+        Console.WriteLine();
+        Console.WriteLine(Loc.T($"Comparação (Antes -> Depois): compatível={compatText} | veredito={verdictText}",
+            $"Comparison (Before -> After): compatible={compatText} | verdict={verdictText}"));
+        foreach (var w in cmp.Warnings)
+            Console.WriteLine(Loc.T("  Aviso: ", "  Warning: ") + w);
+        if (cmp.Compatible)
+        {
+            Console.WriteLine(Loc.T($"  RAM mediana: {FmtGb(cmp.BeforeMedianRamGB)} -> {FmtGb(cmp.AfterMedianRamGB)}",
+                $"  Median RAM: {FmtGb(cmp.BeforeMedianRamGB)} -> {FmtGb(cmp.AfterMedianRamGB)}"));
+            var lowRamLine = cmp.UsedNormalizedRates && cmp.BeforeLowRamPctOfSession.HasValue && cmp.AfterLowRamPctOfSession.HasValue
+                ? $"{cmp.BeforeLowRamSec} s ({FmtPct(cmp.BeforeLowRamPctOfSession)}) -> {cmp.AfterLowRamSec} s ({FmtPct(cmp.AfterLowRamPctOfSession)})"
+                : $"{cmp.BeforeLowRamSec} s -> {cmp.AfterLowRamSec} s";
+            Console.WriteLine(Loc.T($"  Segundos com RAM < 10%: {lowRamLine}", $"  Seconds with RAM < 10%: {lowRamLine}"));
+            Console.WriteLine(Loc.T($"  Latência leitura disco P95: {FmtMs(cmp.BeforeDiskP95Ms)} -> {FmtMs(cmp.AfterDiskP95Ms)}",
+                $"  Disk read latency P95: {FmtMs(cmp.BeforeDiskP95Ms)} -> {FmtMs(cmp.AfterDiskP95Ms)}"));
+            var markersLine = cmp.UsedNormalizedRates && cmp.BeforeMarkersPerMin.HasValue && cmp.AfterMarkersPerMin.HasValue
+                ? $"{cmp.BeforeMarkers} ({Fmt.Num(cmp.BeforeMarkersPerMin.Value, 2)}/min) -> {cmp.AfterMarkers} ({Fmt.Num(cmp.AfterMarkersPerMin.Value, 2)}/min)"
+                : $"{cmp.BeforeMarkers} -> {cmp.AfterMarkers}";
+            Console.WriteLine(Loc.T($"  Marcações: {markersLine}", $"  Markers: {markersLine}"));
+        }
+        Console.WriteLine(Loc.T("  Resumo: ", "  Summary: ") + cmp.SummaryText);
+    }
+
     return 0;
 }
 
@@ -218,7 +349,42 @@ if (args.Length > 0 && (args[0] == "--check-update" || args[0] == "--download-up
     }
     catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 2; }
 }
-Console.Error.WriteLine(Loc.T("uso: WinDiag.Cli [--lang pt-BR|en|auto] [--profile gaming|work] --bloat | --dump [arquivo.json] | --history | --live [n] | --sensors [n] | --fixes | --dry-enable ID | --dry-disable ID | --tools | --dry-tool ID | --check-update | --download-update",
-    "usage: WinDiag.Cli [--lang pt-BR|en|auto] [--profile gaming|work] --bloat | --dump [file.json] | --history | --live [n] | --sensors [n] | --fixes | --dry-enable ID | --dry-disable ID | --tools | --dry-tool ID | --check-update | --download-update"));
+// --audit                 auditoria somente leitura de persistência e processos ocultos
+if (args.Length > 0 && (args[0] == "--audit" || args[0] == "--dry-cleanup"))
+{
+    var rep = WinDiag.Core.Audit.PersistenceAuditor.Audit();
+    if (args[0] == "--audit")
+    {
+        Console.WriteLine(Loc.T($"Auditoria somente leitura (Admin={rep.IsAdmin}, OutroUsuario={rep.ElevatedAsOtherUser}):",
+            $"Read-only audit (Admin={rep.IsAdmin}, OtherUser={rep.ElevatedAsOtherUser}):"));
+        Console.WriteLine(Loc.T($"  Inicialização: {rep.Startup.Count} (órfãos={rep.Startup.Count(x => x.IsOrphan)}, dup={rep.Startup.Count(x => x.IsDuplicate)}, resíduos={rep.Startup.Count(x => x.IsResidualApproved)})",
+            $"  Startup: {rep.Startup.Count} (orphans={rep.Startup.Count(x => x.IsOrphan)}, dup={rep.Startup.Count(x => x.IsDuplicate)}, residual={rep.Startup.Count(x => x.IsResidualApproved)})"));
+        Console.WriteLine(Loc.T($"  Serviços terceiros: {rep.Services.Count} (órfãos={rep.Services.Count(x => x.IsOrphan)}, drivers protegidos={rep.Services.Count(x => x.IsDriver)})",
+            $"  Third-party services: {rep.Services.Count} (orphans={rep.Services.Count(x => x.IsOrphan)}, protected drivers={rep.Services.Count(x => x.IsDriver)})"));
+        Console.WriteLine(Loc.T($"  Tarefas não-Windows/ocultas: {rep.Tasks.Count} (órfãs={rep.Tasks.Count(x => x.IsOrphan)}, residuais={rep.Tasks.Count(x => x.IsResidual)})",
+            $"  Non-Windows/hidden tasks: {rep.Tasks.Count} (orphans={rep.Tasks.Count(x => x.IsOrphan)}, residual={rep.Tasks.Count(x => x.IsResidual)})"));
+        Console.WriteLine(Loc.T($"  Processos ocultos: {rep.HiddenProcesses.Count}", $"  Hidden processes: {rep.HiddenProcesses.Count}"));
+        Console.WriteLine(Loc.T($"  Bindings WMI: {rep.WmiBindings.Count}", $"  WMI bindings: {rep.WmiBindings.Count}"));
+        Console.WriteLine(Loc.T($"  Programas instalados: {rep.InstalledApps.Count} (redundantes={rep.InstalledApps.Count(x => x.RedundancyGroup is not null)}, alertas={rep.InstalledApps.Count(x => x.SuspiciousEntry)})",
+            $"  Installed programs: {rep.InstalledApps.Count} (redundant={rep.InstalledApps.Count(x => x.RedundancyGroup is not null)}, alerts={rep.InstalledApps.Count(x => x.SuspiciousEntry)})"));
+        Console.WriteLine(Loc.T($"  Candidatos à limpeza: {rep.Candidates.Count}", $"  Cleanup candidates: {rep.Candidates.Count}"));
+        foreach (var c in rep.Candidates)
+            Console.WriteLine($"    [{c.Reversibility}] {c.Title} -> {c.Target}");
+        foreach (var a in rep.InstalledApps.Where(x => x.SuspiciousEntry))
+            Console.WriteLine($"    [!] {a.Name}: {a.SuspiciousReason}");
+        foreach (var n in rep.Notes) Console.Error.WriteLine(Loc.T("nota: ", "note: ") + n);
+        return 0;
+    }
+
+    var engine = new WinDiag.Core.Audit.SafeCleanupEngine();
+    var plan = engine.BuildPreview(rep.Candidates, rep.IsAdmin, rep.ElevatedAsOtherUser);
+    var res = await engine.ExecuteAsync(plan, dryRun: true, null, CancellationToken.None);
+    foreach (var m in res.Messages) Console.WriteLine(m);
+    foreach (var n in rep.Notes) Console.Error.WriteLine(Loc.T("nota: ", "note: ") + n);
+    return 0;
+}
+
+Console.Error.WriteLine(Loc.T("uso: WinDiag.Cli [--lang pt-BR|en|auto] [--profile gaming|work] --bloat | --dump [arquivo.json] | --history | --live [n] | --replay-session <arq.json> [depois.json] | --sensors [n] | --fixes | --dry-enable ID | --dry-disable ID | --tools | --dry-tool ID | --audit | --dry-cleanup | --check-update | --download-update",
+    "usage: WinDiag.Cli [--lang pt-BR|en|auto] [--profile gaming|work] --bloat | --dump [file.json] | --history | --live [n] | --replay-session <file.json> [after.json] | --sensors [n] | --fixes | --dry-enable ID | --dry-disable ID | --tools | --dry-tool ID | --audit | --dry-cleanup | --check-update | --download-update"));
 return 1;
 
