@@ -48,7 +48,7 @@ public partial class MainWindow : Window, IDisposable
     /// <summary>Abas visíveis no modo Simples (as demais aparecem só no modo Detalhado), identificadas pela chave interna estável.</summary>
     private static readonly HashSet<string> SimpleTabs = new()
     {
-        "overview", "plan", "optimizations", "tools", "session", "sensors", "work", "settings"
+        "overview", "plan", "optimizations", "tools", "session", "capture", "sensors", "work", "settings"
     };
 
     /// <summary>Rótulos do seletor Simples/Detalhado do cabeçalho.</summary>
@@ -56,10 +56,10 @@ public partial class MainWindow : Window, IDisposable
     /// <summary>Seletor do cabeçalho; sincronizado em <see cref="OnModeChanged"/> quando o modo muda por outra tela.</summary>
     private Segmented? _modeSeg;
 
-    /// <summary>true se o perfil ativo oculta a aba (Sessão de jogo e Captura no Trabalho; Trabalho fora do perfil Trabalho).</summary>
+    /// <summary>true se o perfil ativo oculta a aba (Sessão de jogo no Trabalho; Trabalho fora do perfil Trabalho).</summary>
     private static bool IsHiddenByProfile(Page p) => p.Key switch
     {
-        "session" or "capture" => ProfileUi.IsWork,
+        "session" => ProfileUi.IsWork,
         "work" => !ProfileUi.IsWork,
         _ => false
     };
@@ -257,11 +257,33 @@ public partial class MainWindow : Window, IDisposable
         }
     }
 
+    /// <summary>Atualiza o rótulo da aba de captura conforme o perfil ativo (Trabalho ou Jogos).</summary>
+    private void UpdateCaptureTabHeader()
+    {
+        var page = _pages.FirstOrDefault(p => p.Key == "capture");
+        if (page is null) return;
+        string title = ProfileUi.IsWork
+            ? Loc.T("Investigar lentidão", "Investigate slowdown")
+            : Loc.T("Captura", "Capture");
+        page.Label = title;
+        if (page.Tab is null) return;
+        if (page.Tab.Header is StackPanel sp && sp.Children.Count > 1 && sp.Children[1] is TextBlock lbl)
+            lbl.Text = title;
+        if (page.Tab.Content is ScrollViewer sv && sv.Content is StackPanel root && root.Children.Count > 0)
+        {
+            if (root.Children[0] is TextBlock tb) tb.Text = title;
+            else if (root.Children[0] is StackPanel titleRow && titleRow.Children.Count > 0 && titleRow.Children[0] is TextBlock innerTb)
+                innerTb.Text = title;
+        }
+        System.Windows.Automation.AutomationProperties.SetName(page.Tab, title);
+    }
+
     /// <summary>O perfil foi gravado: ajusta abas e chip e refaz a leitura com o novo perfil.</summary>
     private void OnProfileChanged()
     {
         if (_closed) return;
         UpdateProfileChip();
+        UpdateCaptureTabHeader();
         ApplyModeToTabs();
         _ = RescanAsync();
     }
@@ -337,6 +359,7 @@ public partial class MainWindow : Window, IDisposable
         _modeSeg = new Segmented(ModeLabels, Ui.Simple ? 0 : 1, i => Ui.SetSimple(i == 0));
         ModeHost.Content = _modeSeg;
         UpdateProfileChip();
+        UpdateCaptureTabHeader();
         ApplyModeToTabs();
         Ui.ModeChanged += OnModeChanged;
         ProfileUi.Changed += OnProfileChanged;
@@ -406,7 +429,7 @@ public partial class MainWindow : Window, IDisposable
         Add("", "work", "Trabalho", "Work", new[] { "trabalho" }, view: () =>
         {
             var v = new WorkView(() => CompletedFacts, () => _engine == null ? null : Snapshot(_engine).FirstOrDefault(x => x.Key == "trabalho"),
-                RescanAsync, BeginBusy, EndBusy);
+                RescanAsync, BeginBusy, EndBusy, () => GoToTab("capture"));
             _work = v;
             Action<ScanEngine> h = _ => v.Refresh();
             ScanCompleted += h;
@@ -455,7 +478,7 @@ public partial class MainWindow : Window, IDisposable
             return v;
         });
         Add("", "session", "Sessão de jogo", "Game session", Array.Empty<string>(), view: TrackView(() => new GameSessionView()));
-        Add("", "capture", "Captura", "Capture", Array.Empty<string>(), view: TrackView(() => new CaptureView(() => CompletedFacts?.GpuVramMiB)));
+        Add("", "capture", "Captura", "Capture", Array.Empty<string>(), view: TrackView(() => new CaptureView(() => CompletedFacts?.GpuVramMiB, () => CompletedFacts)));
     }
 
     /// <summary>Adiciona a aba "Configurações" (sempre a última).</summary>

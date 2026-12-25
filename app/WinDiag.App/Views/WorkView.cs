@@ -73,12 +73,15 @@ public sealed class WorkView : UserControl
     private readonly StackPanel _root = new();
     /// <summary>Cartão de programas de fábrica, reaproveitado entre atualizações.</summary>
     private readonly BloatCardView _bloat;
+    /// <summary>Ação opcional para abrir a aba de investigação de lentidão.</summary>
+    private readonly Action? _openCapture;
 
     /// <summary>Cria a aba; <paramref name="getSection"/> devolve a seção "trabalho" já lida (ou null).</summary>
-    public WorkView(Func<SystemFacts?> getFacts, Func<SectionResult?> getSection, Func<Task> rescan, Action beginBusy, Action endBusy)
+    public WorkView(Func<SystemFacts?> getFacts, Func<SectionResult?> getSection, Func<Task> rescan, Action beginBusy, Action endBusy, Action? openCapture = null)
     {
         _getFacts = getFacts;
         _getSection = getSection;
+        _openCapture = openCapture;
         _bloat = new BloatCardView(getFacts, rescan, beginBusy, endBusy);
         Content = _root;
         Refresh();
@@ -88,6 +91,7 @@ public sealed class WorkView : UserControl
     public void Refresh()
     {
         _root.Children.Clear();
+        if (_openCapture is not null) _root.Children.Add(BuildInvestigateCard());
         var facts = _getFacts();
         var section = _getSection();
         try
@@ -161,5 +165,33 @@ public sealed class WorkView : UserControl
         btn.Click += (_, _) => Ui.SetSimple(false);
         sp.Children.Add(btn);
         return Ui.Card(sp);
+    }
+
+    /// <summary>Cartão compacto para iniciar uma captura de lentidão durante tarefas de trabalho.</summary>
+    private Border BuildInvestigateCard()
+    {
+        var row = new Grid();
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var text = new StackPanel { Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
+        text.Children.Add(Ui.CardTitle(Loc.T("Investigar lentidão", "Investigate slowdown")));
+        text.Children.Add(Ui.Muted(Loc.T(
+            "Acompanhe RAM, disco e CPU por 5 ou 10 min enquanto trabalha e marque o momento em que o PC travar.",
+            "Track RAM, disk and CPU for 5 or 10 min while you work and mark the moment the PC slows down.")));
+
+        var btn = new Button
+        {
+            Content = Loc.T("Investigar lentidão", "Investigate slowdown"),
+            Padding = new Thickness(14, 6, 14, 6),
+            VerticalAlignment = VerticalAlignment.Center,
+            Style = (Style)Application.Current.FindResource("AccentButton"),
+        };
+        btn.Click += (_, _) => _openCapture?.Invoke();
+        Grid.SetColumn(btn, 1);
+
+        row.Children.Add(text);
+        row.Children.Add(btn);
+        return Ui.Card(row);
     }
 }

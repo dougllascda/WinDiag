@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
+using WinDiag.Core.Model;
 
 namespace WinDiag.Core.Live;
 
@@ -9,6 +10,8 @@ public sealed class CaptureSample
 {
     /// <summary>Segundo da captura (1 a N).</summary>
     public int Second { get; set; }
+    /// <summary>Deslocamento monotônico desde o início da captura, em ms.</summary>
+    public long OffsetMs { get; set; }
     /// <summary>CPU total, em %.</summary>
     public double? CpuPct { get; set; }
     /// <summary>Tempo em DPC, em %.</summary>
@@ -23,6 +26,16 @@ public sealed class CaptureSample
     public double? HardFaultsPerSec { get; set; }
     /// <summary>RAM disponível, em GB.</summary>
     public double? RamAvailGB { get; set; }
+    /// <summary>RAM disponível em % da memória visível ao Windows.</summary>
+    public double? AvailableMemoryPct { get; set; }
+    /// <summary>Uso do arquivo de paginação, em % (separado de Pages Input/sec).</summary>
+    public double? PageFileUsagePct { get; set; }
+    /// <summary>Latência média de leitura de disco, em ms.</summary>
+    public double? DiskReadLatencyMs { get; set; }
+    /// <summary>Volume de leitura de disco, em MB/s.</summary>
+    public double? DiskReadMBPerSec { get; set; }
+    /// <summary>Top processos agrupados por app (coletado periodicamente em modo Trabalho).</summary>
+    public List<ProcessSample>? TopProcesses { get; set; }
     /// <summary>VRAM dedicada em uso, em MB (maior adaptador).</summary>
     public double? VramDedicatedMB { get; set; }
     /// <summary>Memória de vídeo compartilhada (RAM) em uso, em MB.</summary>
@@ -91,7 +104,9 @@ public sealed class CaptureSummary
 public static class Capture
 {
     /// <summary>Durações oferecidas na interface, em segundos.</summary>
-    public static readonly int[] DurationOptions = { 30, 60, 120, 300 };
+    public static readonly int[] DurationOptions = { 30, 60, 120, 300, 600 };
+    /// <summary>Durações oferecidas no perfil Trabalho (5 e 10 min).</summary>
+    public static readonly int[] WorkDurationOptions = { 300, 600 };
     /// <summary>Extrai o PID do nome de instância do contador "GPU Engine" (formato pid_N_luid_..._engtype_...).</summary>
     private static readonly Regex PidRx = new(@"pid_(\d+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
@@ -144,32 +159,53 @@ public static class Capture
         return null;
     }
 
-    /// <summary>Executa a captura por <paramref name="seconds"/> segundos, uma amostra por segundo. Nunca lança exceção; cancelamento devolve o resumo parcial com <see cref="CaptureSummary.Cancelled"/>.</summary>
-    /// <param name="seconds">Duração.</param>
-    /// <param name="progress">Recebe cada amostra (opcional).</param>
-    /// <param name="ct">Cancelamento.</param>
-    /// <param name="vramTotalMiB">VRAM total, em MiB (ex.: <c>facts.GpuVramMiB</c>), para avaliar saturação (opcional).</param>
+    /// <summary>Executa a captura por <paramref name="seconds"/> segundos, uma amostra por segundo (modo Jogos).</summary>
     public static async Task<CaptureSummary> RunAsync(int seconds, IProgress<CaptureSample>? progress, CancellationToken ct, double? vramTotalMiB = null)
     {
-        var samples = new List<CaptureSample>();
+        var session = await RunSessionAsync(seconds, UsageProfile.Gaming, progress, vramTotalMiB, null, ct).ConfigureAwait(false);
+        var sum = Summarize(session.Samples, vramTotalMiB);
+        sum.Cancelled = session.Cancelled;
+        return sum;
+    }
+
+    /// <summary>Executa uma sessão estruturada de captura (Jogos ou Trabalho) com relógio monotônico.</summary>
+    public static async Task<CaptureSession> RunSessionAsync(
+        int seconds,
+        UsageProfile profile,
+        IProgress<CaptureSample>? progress = null,
+        double? vramTotalMiB = null,
+        string? hardwareFingerprint = null,
+        CancellationToken ct = default)
+    {
+        var session = new CaptureSession
+        {
+            Profile = profile == UsageProfile.Work ? "work" : "gaming",
+            StartedAtUtc = DateTime.UtcNow,
+            IntervalMs = 1000,
+            LogicalProcessors = Environment.ProcessorCount,
+            TotalVisibleMemoryMiB = ReadTotalVisibleMemoryMiB(),
+            HardwareFingerprint = hardwareFingerprint,
+        };
         bool cancelled = false;
-        using var rd = new Reader();
-        // Sensores (opcional): o hub abre em segundo plano para não atrasar o início; enquanto não estiver pronto, as amostras ficam sem temperatura.
-        // Se o App definiu um hub compartilhado, ele é reutilizado (e não descartado); senão a captura cria e descarta o seu.
+        using var rd = new Reader(profile);
         Task<Sensors.SensorHub?>? hubTask = null;
         bool ownsHub = true;
-        try
+        if (profile == UsageProfile.Gaming)
         {
-            Sensors.SensorHub? shared = null;
-            try { shared = Collectors.SensorsCollector.SharedHub?.Invoke(); } catch (Exception) { shared = null; }
-            if (shared is not null) { ownsHub = false; hubTask = Task.FromResult<Sensors.SensorHub?>(shared); }
-            else hubTask = Task.Run<Sensors.SensorHub?>(() => { try { return new Sensors.SensorHub(); } catch (Exception) { return null; } });
+            try
+            {
+                Sensors.SensorHub? shared = null;
+                try { shared = Collectors.SensorsCollector.SharedHub?.Invoke(); } catch (Exception) { shared = null; }
+                if (shared is not null) { ownsHub = false; hubTask = Task.FromResult<Sensors.SensorHub?>(shared); }
+                else hubTask = Task.Run<Sensors.SensorHub?>(() => { try { return new Sensors.SensorHub(); } catch (Exception) { return null; } });
+            }
+            catch (Exception) { hubTask = null; }
         }
-        catch (Exception) { hubTask = null; }
+        var sw = Stopwatch.StartNew();
         try
         {
-            rd.Prime();
-            var sw = Stopwatch.StartNew();
+            await Task.Run(() => rd.Prime(), ct).ConfigureAwait(false);
+            sw.Restart();
             for (int i = 1; i <= seconds; i++)
             {
                 var wait = TimeSpan.FromSeconds(i) - sw.Elapsed;
@@ -179,8 +215,9 @@ public static class Capture
                     catch (OperationCanceledException) { cancelled = true; break; }
                 }
                 if (ct.IsCancellationRequested) { cancelled = true; break; }
+                long offsetMs = sw.ElapsedMilliseconds;
                 CaptureSample s;
-                try { s = rd.Read(i); } catch (Exception) { s = new CaptureSample { Second = i }; }
+                try { s = rd.Read(i, offsetMs); } catch (Exception) { s = new CaptureSample { Second = i, OffsetMs = offsetMs }; }
                 try
                 {
                     if (hubTask is { IsCompletedSuccessfully: true } && hubTask.Result is { } hub)
@@ -190,21 +227,33 @@ public static class Capture
                         s.GpuTempC = gpuT is null ? null : Math.Round(gpuT.Value, 1);
                     }
                 }
-                catch (Exception) { /* sem temperatura nesta amostra */ }
-                samples.Add(s);
-                try { progress?.Report(s); } catch (Exception) { /* erro do observador não derruba a captura */ }
+                catch (Exception) { }
+                session.Samples.Add(s);
+                try { progress?.Report(s); } catch (Exception) { }
             }
         }
-        catch (Exception) { /* resume o que foi coletado */ }
+        catch (OperationCanceledException) { cancelled = true; }
+        catch (Exception) { }
+        session.DurationMs = sw.ElapsedMilliseconds;
+        session.Cancelled = cancelled;
         try
         {
             if (hubTask is not null && ownsHub)
                 _ = hubTask.ContinueWith(t => { try { if (t.IsCompletedSuccessfully) t.Result?.Dispose(); } catch (Exception) { } }, TaskScheduler.Default);
         }
         catch (Exception) { }
-        var sum = Summarize(samples, vramTotalMiB);
-        sum.Cancelled = cancelled;
-        return sum;
+        return session;
+    }
+
+    /// <summary>Lê a RAM física visível ao Windows em MiB.</summary>
+    private static long? ReadTotalVisibleMemoryMiB()
+    {
+        try
+        {
+            var m = new MemoryStatusEx { dwLength = (uint)Marshal.SizeOf<MemoryStatusEx>() };
+            return GlobalMemoryStatusEx(ref m) ? (long)(m.ullTotalPhys / 1048576UL) : null;
+        }
+        catch { return null; }
     }
 
     /// <summary>Calcula percentis e a interpretação a partir de amostras. Com menos de 5 amostras só devolve as linhas, sem interpretação.</summary>
@@ -241,6 +290,10 @@ public static class Capture
         Row(Loc.T("VRAM dedicada usada", "Dedicated VRAM used"), "MB", x => x.VramDedicatedMB);
         Row(Loc.T("VRAM compartilhada (RAM)", "Shared VRAM (RAM)"), "MB", x => x.VramSharedMB);
         Row(Loc.T("RAM disponível", "Available RAM"), "GB", x => x.RamAvailGB);
+        if (s.Any(x => x.AvailableMemoryPct.HasValue)) Row(Loc.T("RAM disponível (%)", "Available RAM (%)"), "%", x => x.AvailableMemoryPct);
+        if (s.Any(x => x.PageFileUsagePct.HasValue)) Row(Loc.T("Uso do arquivo de paginação", "Page file usage"), "%", x => x.PageFileUsagePct);
+        if (s.Any(x => x.DiskReadLatencyMs.HasValue)) Row(Loc.T("Latência de leitura de disco", "Disk read latency"), "ms", x => x.DiskReadLatencyMs);
+        if (s.Any(x => x.DiskReadMBPerSec.HasValue)) Row(Loc.T("Leitura de disco", "Disk read"), "MB/s", x => x.DiskReadMBPerSec);
         // Temperatura máxima por amostra (só aparece quando algum sensor respondeu).
         if (s.Any(x => x.CpuTempC.HasValue)) Row(Loc.T("Temperatura máx. da CPU", "Max CPU temperature"), "°C", x => x.CpuTempC);
         if (s.Any(x => x.GpuTempC.HasValue)) Row(Loc.T("Temperatura máx. da GPU", "Max GPU temperature"), "°C", x => x.GpuTempC);
@@ -322,8 +375,17 @@ public static class Capture
     /// <summary>Leitor dos contadores de desempenho da captura. Os contadores de taxa precisam de <see cref="Prime"/> antes da primeira <see cref="Read"/>, pois a primeira leitura sempre vale 0. Contadores que não existem ficam null e o campo da amostra fica sem valor.</summary>
     private sealed class Reader : IDisposable
     {
-        /// <summary>Contadores: CPU total, DPC, interrupções (Processor Information), tempo ocioso e fila do disco (PhysicalDisk) e páginas lidas por segundo (Memory).</summary>
-        private PerformanceCounter? _cpu, _dpc, _int, _idle, _queue, _pages;
+        /// <summary>Perfil de coleta (Trabalho ignora GPU 3D e inclui top processos periodicamente).</summary>
+        private readonly UsageProfile _profile;
+        /// <summary>Contadores de CPU, DPC, interrupções, disco, paginação e latência.</summary>
+        private PerformanceCounter? _cpu, _dpc, _int, _idle, _queue, _pages, _pfUsage, _diskReadSec, _diskReadBytes;
+        /// <summary>Tempos de CPU anteriores por PID (snapshot leve de processos em Trabalho).</summary>
+        private Dictionary<int, (string Name, TimeSpan Cpu)> _prevProcCpu = new();
+        /// <summary>Instante UTC da última amostra de CPU por processo.</summary>
+        private DateTime _prevProcAt;
+
+        /// <summary>Cria o leitor configurado para o perfil desejado.</summary>
+        public Reader(UsageProfile profile = UsageProfile.Gaming) => _profile = profile;
         /// <summary>Contadores "GPU Adapter Memory": uso dedicado e compartilhado, um por adaptador; vale o maior valor.</summary>
         private readonly List<PerformanceCounter> _vramDed = new(), _vramShr = new();
         /// <summary>Categoria "GPU Engine" (uso por processo e por motor); null se o Windows não a expõe.</summary>
@@ -360,7 +422,16 @@ public static class Capture
             _idle = Mk("PhysicalDisk", "% Idle Time", "_Total");
             _queue = Mk("PhysicalDisk", "Current Disk Queue Length", "_Total");
             _pages = Mk("Memory", "Pages Input/sec", null);
-            foreach (var c in new[] { _cpu, _dpc, _int, _idle, _queue, _pages }) Next(c);
+            _pfUsage = Mk("Paging File", "% Usage", "_Total");
+            _diskReadSec = Mk("PhysicalDisk", "Avg. Disk sec/Read", "_Total");
+            _diskReadBytes = Mk("PhysicalDisk", "Disk Read Bytes/sec", "_Total");
+            foreach (var c in new[] { _cpu, _dpc, _int, _idle, _queue, _pages, _pfUsage, _diskReadSec, _diskReadBytes }) Next(c);
+            if (_profile == UsageProfile.Work)
+            {
+                _engFailed = true;
+                SampleTopProcesses();
+                return;
+            }
             try
             {
                 if (PerformanceCounterCategory.Exists("GPU Adapter Memory"))
@@ -387,9 +458,9 @@ public static class Capture
         }
 
         /// <summary>Lê uma amostra de 1 s. Cada campo falha de forma independente e fica null.</summary>
-        public CaptureSample Read(int second)
+        public CaptureSample Read(int second, long offsetMs = 0)
         {
-            var s = new CaptureSample { Second = second };
+            var s = new CaptureSample { Second = second, OffsetMs = offsetMs > 0 ? offsetMs : Math.Max(0L, (second - 1) * 1000L) };
             s.CpuPct = Clamp(Next(_cpu));
             s.DpcPct = Clamp(Next(_dpc));
             s.InterruptPct = Clamp(Next(_int));
@@ -397,12 +468,41 @@ public static class Capture
             s.DiskBusyPct = idle.HasValue ? Clamp(100 - idle.Value) : null;
             s.DiskQueue = Next(_queue);
             s.HardFaultsPerSec = Next(_pages);
+            s.PageFileUsagePct = Clamp(Next(_pfUsage));
+            try
+            {
+                if (_diskReadSec is not null)
+                {
+                    var sec = _diskReadSec.NextValue();
+                    if (!float.IsNaN(sec) && sec >= 0) s.DiskReadLatencyMs = Math.Round(sec * 1000d, 1);
+                }
+            }
+            catch { }
+            try
+            {
+                if (_diskReadBytes is not null)
+                {
+                    var bps = _diskReadBytes.NextValue();
+                    if (!float.IsNaN(bps) && bps >= 0) s.DiskReadMBPerSec = Math.Round(bps / 1048576d, 2);
+                }
+            }
+            catch { }
             try
             {
                 var m = new MemoryStatusEx { dwLength = (uint)Marshal.SizeOf<MemoryStatusEx>() };
-                if (GlobalMemoryStatusEx(ref m)) s.RamAvailGB = Math.Round(m.ullAvailPhys / 1073741824d, 2);
+                if (GlobalMemoryStatusEx(ref m))
+                {
+                    s.RamAvailGB = Math.Round(m.ullAvailPhys / 1073741824d, 2);
+                    if (m.ullTotalPhys > 0)
+                        s.AvailableMemoryPct = Math.Round(m.ullAvailPhys / (double)m.ullTotalPhys * 100d, 1);
+                }
             }
             catch { }
+            if (_profile == UsageProfile.Work)
+            {
+                if (second == 1 || second % 5 == 0) s.TopProcesses = SampleTopProcesses();
+                return s;
+            }
             double? Best(List<PerformanceCounter> l)
             {
                 double? best = null;
@@ -510,10 +610,59 @@ public static class Capture
             return null;
         }
 
+        /// <summary>Agrupa processos por nome e devolve os 5 maiores consumidores de memória/CPU (escala total).</summary>
+        private List<ProcessSample> SampleTopProcesses()
+        {
+            var now = DateTime.UtcNow;
+            double elapsed = _prevProcAt != default ? Math.Max(0.2, (now - _prevProcAt).TotalSeconds) : 0;
+            int logical = Math.Max(1, Environment.ProcessorCount);
+            var nextCpu = new Dictionary<int, (string Name, TimeSpan Cpu)>();
+            var rows = new List<(string Name, double CpuPct, double Mb, bool IsSelf)>();
+            foreach (var p in Process.GetProcesses())
+            {
+                using (p)
+                {
+                    try
+                    {
+                        if (p.Id == 0) continue;
+                        var name = p.ProcessName;
+                        var mb = p.WorkingSet64 / 1048576d;
+                        double cpuPct = 0;
+                        try
+                        {
+                            var cpu = p.TotalProcessorTime;
+                            nextCpu[p.Id] = (name, cpu);
+                            if (elapsed > 0 && _prevProcCpu.TryGetValue(p.Id, out var prev) && prev.Name == name)
+                                cpuPct = Math.Clamp(Math.Max(0, (cpu - prev.Cpu).TotalSeconds) / elapsed / logical * 100d, 0, 100);
+                        }
+                        catch { }
+                        rows.Add((name, cpuPct, mb, p.Id == Environment.ProcessId));
+                    }
+                    catch { }
+                }
+            }
+            _prevProcCpu = nextCpu;
+            _prevProcAt = now;
+            return rows
+                .GroupBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(g => new ProcessSample
+                {
+                    AppName = g.Key,
+                    CpuTotalPct = Math.Round(g.Sum(x => x.CpuPct), 1),
+                    WorkingSetMB = Math.Round(g.Sum(x => x.Mb), 0),
+                    ProcessCount = g.Count(),
+                    IsWinDiag = g.Any(x => x.IsSelf),
+                })
+                .OrderByDescending(x => x.WorkingSetMB)
+                .ThenByDescending(x => x.CpuTotalPct)
+                .Take(5)
+                .ToList();
+        }
+
         /// <inheritdoc/>
         public void Dispose()
         {
-            foreach (var c in new[] { _cpu, _dpc, _int, _idle, _queue, _pages, _gamePf }) { try { c?.Dispose(); } catch { } }
+            foreach (var c in new[] { _cpu, _dpc, _int, _idle, _queue, _pages, _pfUsage, _diskReadSec, _diskReadBytes, _gamePf }) { try { c?.Dispose(); } catch { } }
             foreach (var c in _vramDed.Concat(_vramShr)) { try { c.Dispose(); } catch { } }
         }
     }
