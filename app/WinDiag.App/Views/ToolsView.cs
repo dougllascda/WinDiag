@@ -60,7 +60,8 @@ public sealed class ToolsView : UserControl
         _search.TextChanged += (_, _) => Rebuild();
         head.Children.Add(_search);
         head.Children.Add(Ui.Muted(Loc.T("Cada ferramenta mostra o que será executado antes de rodar. Só uma roda por vez.", "Each tool shows what will be run before it starts. Only one runs at a time."), 12));
-        var hist = new Button { Content = Loc.T("Histórico de ferramentas", "Tool history"), Padding = new Thickness(12, 5, 12, 5), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 0) };
+        var topBtns = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+        var hist = new Button { Content = Loc.T("Histórico de ferramentas", "Tool history"), Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 8, 4) };
         System.Windows.Automation.AutomationProperties.SetName(hist, Loc.T("Abrir o histórico de ferramentas", "Open the tool history"));
         hist.Click += (_, _) =>
         {
@@ -68,7 +69,17 @@ public sealed class ToolsView : UserControl
             if (Window.GetWindow(this) is { } owner) w.Owner = owner;
             w.ShowDialog();
         };
-        head.Children.Add(hist);
+        var auditBtn = new Button { Content = Loc.T("Auditoria e limpeza segura", "Audit and safe cleanup"), Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 8, 4) };
+        System.Windows.Automation.AutomationProperties.SetName(auditBtn, Loc.T("Abrir auditoria de persistência e limpeza segura", "Open persistence audit and safe cleanup"));
+        auditBtn.Click += (_, _) =>
+        {
+            var w = new AuditCleanupWindow(_getFacts, _rescan, () => FocusTool("DISK_CLEANUP"));
+            if (Window.GetWindow(this) is { } owner) w.Owner = owner;
+            w.ShowDialog();
+        };
+        topBtns.Children.Add(hist);
+        topBtns.Children.Add(auditBtn);
+        head.Children.Add(topBtns);
         root.Children.Add(_userBanner);
         root.Children.Add(Ui.Card(head));
         root.Children.Add(_sections);
