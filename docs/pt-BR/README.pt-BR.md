@@ -111,9 +111,9 @@ Os comandos são fixos no código — o WinDiag nunca grava arquivos `.bat`, bai
 
 ## Segurança e privacidade
 
-- **Somente leitura por padrão:** coleta via WMI/CIM, registro, contadores de desempenho, `nvidia-smi --query`, `powercfg /query`, `bcdedit /enum`, `fltmc filters`, `fsutil behavior query` e logs de eventos.
-- **Escritas controladas:** otimizações só alteram configurações após confirmação, registram histórico em `%ProgramData%\WinDiagMaint\changes.log` e mantêm snapshots reversíveis. Ferramentas gravam log em `tools-history.json` e oferecem ponto de restauração antes de comandos de risco não baixo.
-- **Superfície de rede mínima:** restrita à consulta da release oficial no GitHub (configurável, pode ser Manualmente), ao download após clique em **Atualizar agora** (validado via `SHA256SUMS.txt`) e às ferramentas de rede / DISM acionadas por você.
+- **Somente leitura por padrão:** coleta via WMI/CIM, registro, contadores de desempenho, logs de eventos e consultas fixas somente leitura: `nvidia-smi --query; powercfg /query; bcdedit /enum; fltmc filters; fsutil behavior query`
+- **Escritas controladas:** otimizações só alteram configurações após confirmação, mantêm snapshots reversíveis e oferecem ponto de restauração antes de comandos de risco não baixo. Logs de histórico: `%ProgramData%\WinDiagMaint\changes.log | tools-history.json`
+- **Superfície de rede mínima:** restrita à consulta da release oficial no GitHub (configurável, inclusive Manualmente), às ferramentas de rede / DISM acionadas por você e ao download após clicar em **Atualizar agora**, validado via `SHA256SUMS.txt`
 - **Outras proteções:** ajustes e limpezas por usuário ficam desativados quando aberto sob outra conta de administrador; sem ofuscação, empacotadores ou geração de código em runtime; executáveis ainda sem assinatura de código (aviso do SmartScreen esperado até a ativação). Veja [SECURITY.pt-BR.md](SECURITY.pt-BR.md).
 
 ## Referência rápida da CLI

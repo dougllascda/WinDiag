@@ -111,9 +111,9 @@ Commands are hardcoded—WinDiag never writes `.bat` files, downloads third-part
 
 ## Safety & Privacy
 
-- **Read-only by default:** collects via WMI/CIM, registry, perf counters, `nvidia-smi --query`, `powercfg /query`, `bcdedit /enum`, `fltmc filters`, `fsutil behavior query`, and event logs.
-- **Controlled writes:** optimizations change settings only on confirmation, record history in `%ProgramData%\WinDiagMaint\changes.log`, and store reversible snapshots. Tool runs log to `tools-history.json` and offer a restore point before non-low-risk commands.
-- **Minimal network surface:** limited to checking the official GitHub release for updates (configurable, can be Manually), downloading an update after you click **Update now** (verified against `SHA256SUMS.txt`), and user-triggered network tools / DISM.
+- **Read-only by default:** collects via WMI/CIM, registry, perf counters, event logs, and fixed read-only queries: `nvidia-smi --query; powercfg /query; bcdedit /enum; fltmc filters; fsutil behavior query`
+- **Controlled writes:** optimizations change settings only on confirmation, store reversible snapshots, and offer a restore point before non-low-risk tool commands. History logs: `%ProgramData%\WinDiagMaint\changes.log | tools-history.json`
+- **Minimal network surface:** limited to checking the official GitHub release for updates (configurable, including Manual), user-triggered network tools / DISM, and downloading an update after clicking **Update now**, verified via `SHA256SUMS.txt`
 - **Other guardrails:** per-user tweaks and cleanups are disabled when launched under a different admin account; no obfuscation, packers, or runtime codegen; binaries are currently unsigned (SmartScreen warning expected until code-signing is enabled). See [SECURITY.md](.github/SECURITY.md).
 
 ## CLI Quick Reference
