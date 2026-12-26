@@ -259,9 +259,10 @@ public sealed class SensorsView : UserControl, IDisposable
     /// <summary>Cria um selo de fonte, inicialmente apagado.</summary>
     private static Border MakePill(string text)
     {
-        var b = new Border { CornerRadius = new CornerRadius(4), Padding = new Thickness(7, 1, 7, 1), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
-        b.Child = new TextBlock { Text = text, FontSize = 11, FontWeight = FontWeights.Bold };
-        b.SetResourceReference(Border.BackgroundProperty, "LineBrush");
+        var b = new Border { CornerRadius = new CornerRadius(5), Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 0, 8, 0), BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center };
+        b.Child = new TextBlock { Text = text, FontSize = 11, FontWeight = FontWeights.SemiBold };
+        b.SetResourceReference(Border.BackgroundProperty, "PanelAltBrush");
+        b.SetResourceReference(Border.BorderBrushProperty, "LineBrush");
         ((TextBlock)b.Child).SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
         return b;
     }
@@ -271,8 +272,9 @@ public sealed class SensorsView : UserControl, IDisposable
     {
         if (_pillState.TryGetValue(b, out var cur) && cur == active) return;
         _pillState[b] = active;
-        b.SetResourceReference(Border.BackgroundProperty, active ? "OkBrush" : "LineBrush");
-        ((TextBlock)b.Child).SetResourceReference(TextBlock.ForegroundProperty, active ? "BadgeTextBrush" : "MutedBrush");
+        b.SetResourceReference(Border.BackgroundProperty, active ? "OkSoftBrush" : "PanelAltBrush");
+        b.SetResourceReference(Border.BorderBrushProperty, "LineBrush");
+        ((TextBlock)b.Child).SetResourceReference(TextBlock.ForegroundProperty, active ? "OkBrush" : "MutedBrush");
         ((TextBlock)b.Child).ToolTip = active ? Loc.T("Fonte em uso nesta leitura", "Source in use in this reading") : Loc.T("Fonte sem leituras nesta leitura", "Source with no readings in this reading");
     }
 

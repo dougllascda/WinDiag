@@ -4,6 +4,17 @@ All notable changes to WinDiag are documented in this file. The format is based 
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-26
+
+### Added
+- **Session retention & cleanup:** configurable retention (`10`, `30`, `60`, or `100` sessions) and a clear-sessions control in **Settings**.
+- **Contrast verification:** `ThemeContrastTests` enforcing WCAG 2.1 contrast ratios across Light and Dark palettes.
+
+### Changed
+- **Carbon & Alabaster neutral themes:** refined Light/Dark palettes with soft-fill status pills and improved icon legibility.
+- **Simple-mode overview density:** caps "What is in good shape" to 4 deduplicated highlights and inline pending steps to 3, showing the total on **View full plan (N)** when more than 3 remain.
+- **Business export note:** added a subtle compatibility note in the B01 Business summary JSON export dialog.
+
 ## [1.4.0] - 2026-12-26
 
 ### Added

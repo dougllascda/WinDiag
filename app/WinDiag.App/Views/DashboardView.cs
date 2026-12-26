@@ -341,7 +341,7 @@ public sealed class DashboardView : UserControl
 
     // ---------- Modo Simples ----------
 
-    /// <summary>Monta "O que está bom": no máximo 5 itens OK em linguagem simples, um por assunto, e depois "O que melhorar".</summary>
+    /// <summary>Monta "O que está bom": no máximo 4 itens OK em linguagem simples, um por assunto, e depois "O que melhorar".</summary>
     private void BuildSimple()
     {
         try
@@ -363,7 +363,7 @@ public sealed class DashboardView : UserControl
             var good = _findings.Where(f => f.Sev == Severity.Ok && !string.IsNullOrWhiteSpace(f.Simple) && ProfileUi.Matches(f.Scope, _profile))
                 .OrderBy(f => f.Section == "analise" ? 0 : 1)
                 .GroupBy(Topic, StringComparer.OrdinalIgnoreCase).Select(g => g.First())
-                .Take(5).ToList();
+                .Take(4).ToList();
             if (good.Count == 0) _good.Children.Add(Ui.Muted(Loc.T("Nenhum item em ordem foi destacado nesta leitura.", "No item in good order was highlighted in this scan."), 13));
             foreach (var f in good)
             {
@@ -388,16 +388,18 @@ public sealed class DashboardView : UserControl
         BuildImprove();
     }
 
-    /// <summary>Monta "O que melhorar e como" com os 5 primeiros passos pendentes do plano.</summary>
+    /// <summary>Monta "O que melhorar e como" com os 3 primeiros passos pendentes do plano.</summary>
     private void BuildImprove()
     {
         try
         {
             _improve.Children.Clear();
             _improve.Children.Add(Ui.CardTitleInfo(Loc.T("O que melhorar e como", "What to improve and how"), "O que melhorar e como"));
-            var pending = _plan.Where(s => !PlanStore.IsDone(s.Key)).OrderBy(s => s.Order).Take(5).ToList();
+            var allPending = _plan.Where(s => !PlanStore.IsDone(s.Key)).OrderBy(s => s.Order).ToList();
+            int totalPending = allPending.Count;
+            var pending = allPending.Take(3).ToList();
             if (!_loaded) _improve.Children.Add(Ui.Empty(Waiting));
-            else if (pending.Count == 0) _improve.Children.Add(Ui.Muted(Loc.T("Nenhum passo pendente: a configuração está em ordem.", "No pending steps: the configuration is in order."), 13));
+            else if (totalPending == 0) _improve.Children.Add(Ui.Muted(Loc.T("Nenhum passo pendente: a configuração está em ordem.", "No pending steps: the configuration is in order."), 13));
             foreach (var s in pending)
             {
                 var block = new StackPanel { Margin = new Thickness(0, 4, 0, 4) };
@@ -405,9 +407,12 @@ public sealed class DashboardView : UserControl
                 block.Children.Add(StepBlock(s, showTitle: false));
                 _improve.Children.Add(block);
             }
-            if (pending.Count > 0)
+            if (totalPending > 0)
             {
-                var btn = new Button { Content = Loc.T("Ver plano completo", "View full plan"), Padding = new Thickness(14, 5, 14, 5), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 4) };
+                var label = totalPending > 3
+                    ? Loc.T($"Ver plano completo ({totalPending})", $"View full plan ({totalPending})")
+                    : Loc.T("Ver plano completo", "View full plan");
+                var btn = new Button { Content = label, Padding = new Thickness(14, 5, 14, 5), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 4) };
                 btn.Click += (_, _) => _goTo("plan");
                 _improve.Children.Add(btn);
             }

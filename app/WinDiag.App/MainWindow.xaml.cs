@@ -970,16 +970,10 @@ public partial class MainWindow : Window, IDisposable
             ? Loc.T($"Leitura concluída em {_sw.Elapsed.TotalSeconds.ToString("0.0", Pt)} s", $"Scan finished in {_sw.Elapsed.TotalSeconds.ToString("0.0", Pt)} s")
             : Loc.T($"Lendo {done} de {_total} seções...", $"Reading {done} of {_total} sections...");
         if (_updatedNote) StatusText.Text += " · " + Loc.T($"Atualizado para a versão {AppInfo.Version}", $"Updated to version {AppInfo.Version}");
-        if (engine.Facts.IsAdmin)
-        {
-            AdminText.Text = Loc.T("Administrador", "Administrator");
-            AdminText.Foreground = Ui.Res("OkBrush");
-        }
-        else
-        {
-            AdminText.Text = Loc.T("Usuário padrão - leitura parcial", "Standard user - partial read");
-            AdminText.Foreground = Ui.Res("WarnBrush");
-        }
+        AdminText.Text = engine.Facts.IsAdmin
+            ? Loc.T("Administrador", "Administrator")
+            : Loc.T("Usuário padrão - leitura parcial", "Standard user - partial read");
+        AdminText.SetResourceReference(TextBlock.ForegroundProperty, engine.Facts.IsAdmin ? "OkBrush" : "WarnBrush");
     }
 
     // ---------- Resumo ----------
