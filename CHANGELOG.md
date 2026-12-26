@@ -4,6 +4,17 @@ All notable changes to WinDiag are documented in this file. The format is based 
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-26
+
+### Added
+- **Work capture & Before/After:** 5/10 min slowdown investigation in Work profile with "Froze now" / "-5 s" markers, ±15 s analysis windows, local session history, and session comparison (`--replay-session`).
+- **Persistence audit & safe cleanup:** read-only audit of startup, tasks, third-party/orphan services, hidden processes (offline Authenticode), WMI subscriptions, and redundant apps, with 3-level guarded cleanup and Simple/Detailed preview (`--audit`, `--dry-cleanup`).
+- **Stability & hardware diagnostics:** boot-cycle BSOD/crash timeline (`0x000001CA` decoding, safe dump folder shortcut), S.M.A.R.T. reallocation history series, USB Code 43 / 0-byte drive diagnostics, and RAM upgrade guidance.
+- **Business summary JSON (B01):** strict allowlist `net8.0` contract export (`Export report > Business summary JSON`) with preview modal, zero personal/raw data, and CLI validation (`--business-json`, `--validate-business-json`).
+
+### Changed
+- **Action plan & repairs:** weighted Work prioritization with confidence/risk indicators, post-fix verify/compare/undo shortcuts, and structured command/reboot/irreversible metadata in tool history.
+
 ## [1.3.1] - 2026-12-25
 
 ### Fixed
