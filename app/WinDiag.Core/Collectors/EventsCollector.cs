@@ -32,6 +32,7 @@ public sealed class EventsCollector : ICollector
         var res = new SectionResult { Key = Key, Title = Title };
         try { Boot(res); } catch (Exception ex) { res.Note(Loc.T("Eventos desde o boot: ", "Events since boot: ") + ex.Message.Trim()); }
         try { Stability(res); } catch (Exception ex) { res.Note(Loc.T("Eventos de estabilidade: ", "Stability events: ") + ex.Message.Trim()); }
+        try { CollectTimeline(res); } catch (Exception ex) { res.Note(Loc.T("Linha do tempo de estabilidade: ", "Stability timeline: ") + ex.Message.Trim()); }
         return res;
     }
 
@@ -79,6 +80,8 @@ public sealed class EventsCollector : ICollector
     private const int BootCap = 300;
     /// <summary>Teto de eventos de estabilidade lidos nos últimos 7 dias.</summary>
     private const int StabilityCap = 400;
+    /// <summary>Teto de eventos lidos para montar a linha do tempo de estabilidade e telas azuis.</summary>
+    private const int TimelineCap = 400;
 
     /// <summary>Texto de contagem: o número exato, ou "N+" quando a leitura atingiu o teto (o total real pode ser maior).</summary>
     /// <param name="count">Quantidade lida.</param>
@@ -260,5 +263,64 @@ public sealed class EventsCollector : ICollector
             Loc.T("Esses eventos estão ligados a travadas e instabilidade. Veja o significado de cada grupo acima.", "These events are linked to freezes and instability. See the meaning of each group above."),
             Loc.T("Se houver TDR de vídeo, atualize/reinstale o driver e verifique energia e temperatura. Se houver erro de disco, verifique cabo SATA e S.M.A.R.T.", "If there is a video TDR, update/reinstall the driver and check power and temperature. If there is a disk error, check the SATA cable and S.M.A.R.T."), id: "eventos.stability",
             simple: Loc.T("O Windows registrou travas do driver de vídeo, erros de disco ou desligamentos inesperados na última semana. Vale conferir driver, cabos e temperatura.", "Windows logged video driver hangs, disk errors or unexpected shutdowns in the last week. It is worth checking the driver, cables and temperature."));
+    }
+
+    /// <summary>Lê eventos de boot, queda, bugcheck e despejo dos últimos 7 dias com filtro por ID e monta a linha do tempo informativa.</summary>
+    /// <param name="res">Seção de eventos em construção.</param>
+    private static void CollectTimeline(SectionResult res)
+    {
+        var since = XTime(DateTime.Now.AddDays(-7));
+        var xp = "*[System[TimeCreated[@SystemTime>='" + since + "'] and ("
+            + "(Provider[@Name='Microsoft-Windows-Kernel-General'] and EventID=12) or "
+            + "(Provider[@Name='EventLog'] and (EventID=6005 or EventID=6008)) or "
+            + "(Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=41) or "
+            + "(Provider[@Name='Microsoft-Windows-WER-SystemErrorReporting'] and EventID=1001) or "
+            + "(Provider[@Name='BugCheck'] and EventID=1001) or "
+            + "(Provider[@Name='volmgr'] and (EventID=161 or EventID=162))"
+            + ")]]";
+        var raw = Read("System", xp, TimelineCap, res);
+        bool capped = raw.Count >= TimelineCap;
+        var mapped = raw.Select(e => new CrashRawEvent(e.Provider, e.Id, e.Level, e.Time, Clean(e.Message(), 600))).ToList();
+        var incidents = CrashTimeline.Correlate(mapped);
+
+        var g = res.Group(Loc.T("Linha do tempo de estabilidade e telas azuis", "Stability and BSOD timeline"));
+        if (capped)
+            g.Notes.Add(Loc.T($"A leitura para em {TimelineCap} eventos; incidentes mais antigos podem não aparecer.", $"Reading stops at {TimelineCap} events; older incidents may not appear."));
+
+        if (incidents.Count == 0)
+        {
+            g.Add(Loc.T("Resultado", "Result"), Loc.T("nenhum incidente de parada ou reinício inesperado nos últimos 7 dias", "no stop or unexpected restart incidents in the last 7 days"));
+            return;
+        }
+
+        g.Add(Loc.T("Incidentes (7 dias)", "Incidents (7 days)"), incidents.Count);
+        foreach (var inc in incidents)
+        {
+            var when = Fmt.DateTimeSec(inc.CrashTime ?? inc.RecordedTime);
+            var tag = !string.IsNullOrEmpty(inc.StopCode)
+                ? $"{inc.StopCode} ({inc.StopCodeName})"
+                : Loc.T("Parada/despejo", "Stop/dump");
+            var header = $"{when} — {tag}";
+
+            var lines = new List<string>();
+            if (inc.BootTime.HasValue)
+                lines.Add(Loc.T($"Início do boot: {Fmt.DateTimeSec(inc.BootTime)}", $"Boot start: {Fmt.DateTimeSec(inc.BootTime)}"));
+            lines.Add(inc.CrashTime.HasValue
+                ? Loc.T($"Hora estimada da queda: {Fmt.DateTimeSec(inc.CrashTime)}", $"Estimated crash time: {Fmt.DateTimeSec(inc.CrashTime)}")
+                : Loc.T("Hora estimada da queda: desconhecida", "Estimated crash time: unknown"));
+            lines.Add(Loc.T($"Hora do registro: {Fmt.DateTimeSec(inc.RecordedTime)}", $"Record time: {Fmt.DateTimeSec(inc.RecordedTime)}"));
+            if (!string.IsNullOrEmpty(inc.DumpFolderPath))
+                lines.Add(inc.DumpFolderExists
+                    ? Loc.T($"Pasta de despejo: {inc.DumpFolderPath} (existente; conteúdo não lido)", $"Dump folder: {inc.DumpFolderPath} (exists; contents not read)")
+                    : Loc.T($"Pasta de despejo: {inc.DumpFolderPath} (não encontrada)", $"Dump folder: {inc.DumpFolderPath} (not found)"));
+            foreach (var s in inc.Sources)
+            {
+                var line = $"[{Fmt.DateTimeSec(s.RecordTime)}] {s.Provider} ({s.Id}): {Clean(s.Message, 220)}";
+                if (!string.IsNullOrWhiteSpace(s.Explanation)) line += $" — {s.Explanation}";
+                lines.Add(line);
+            }
+
+            g.Details.Add(new InfoDetailBlock(header, inc.Summary, lines, inc.DumpFolderExists ? inc.DumpFolderPath : null));
+        }
     }
 }

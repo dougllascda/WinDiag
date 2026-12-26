@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
+using WinDiag.Core.Live;
 using WinDiag.Core.Model;
 using WinDiag.Core.Util;
 
@@ -43,6 +44,57 @@ public sealed class MemoryCollector : ICollector
         if (m.Success) return $"Controller{m.Groups[1].Value}-Channel{m.Groups[2].Value.ToUpperInvariant()}";
         m = Regex.Match(text, @"Channel\s*([A-Z0-9])\b", RegexOptions.IgnoreCase);
         return m.Success ? $"Channel{m.Groups[1].Value.ToUpperInvariant()}" : null;
+    }
+
+    /// <summary>Detecta indícios de memória soldada em <c>DeviceLocator</c> (sem depender de fronteira de palavra).</summary>
+    private static readonly Regex SolderedLocatorRx = new(@"on[- ]?board|soldered|embedded", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>Detecta indícios de memória soldada em <c>DeviceLocator</c> ou <c>BankLabel</c> quando o formato é 0 ou 11.</summary>
+    private static readonly Regex SolderedLabelRx = new(@"on[- ]?board|soldered|embedded|\bbga\b|memory\s*down", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// Infere se a memória é soldada a partir de formato e localizadores dos pentes.
+    /// Devolve true se algum módulo indicar soldagem, false se todos forem DIMM/SODIMM comuns e null se incerto.
+    /// </summary>
+    /// <param name="modules">Tuplas (FormFactor, DeviceLocator, BankLabel) de cada pente.</param>
+    internal static bool? DetectSoldered(IEnumerable<(int FormFactor, string? DeviceLocator, string? BankLabel)> modules)
+    {
+        int count = 0;
+        bool allRemovable = true;
+        foreach (var (ff, loc, bank) in modules)
+        {
+            count++;
+            var l = loc ?? "";
+            var combined = $"{l} {bank}";
+            if (SolderedLocatorRx.IsMatch(l) || (ff is 0 or 11 && SolderedLabelRx.IsMatch(combined)))
+                return true;
+            if (ff is not (8 or 12) || SolderedLabelRx.IsMatch(combined))
+                allRemovable = false;
+        }
+        return count > 0 && allRemovable ? false : null;
+    }
+
+    /// <summary>Verifica de forma segura e somente leitura se ao menos duas sessões de Trabalho salvas tiveram alerta ou 20 s+ de pouca RAM.</summary>
+    /// <param name="store">Repositório de sessões (null = padrão do usuário).</param>
+    /// <param name="maxSessions">Limite de sessões recentes avaliadas.</param>
+    internal static bool HasRepeatedLowMemory(SessionStore? store = null, int maxSessions = 10)
+    {
+        try
+        {
+            var entries = (store ?? new SessionStore()).List("work");
+            int hits = 0;
+            foreach (var entry in entries.Take(Math.Max(0, maxSessions)))
+            {
+                var rep = WorkSessionAnalyzer.Analyze(entry.Session);
+                if (rep.LowMemoryWindowsCount > 0 || rep.UniqueSecondsBelowLowMemory >= WorkSessionAnalyzer.MinLowMemorySecondsInWindow)
+                {
+                    hits++;
+                    if (hits >= 2) return true;
+                }
+            }
+            return false;
+        }
+        catch (Exception) { return false; }
     }
 
     /// <summary>true = pentes em canais distintos; false = pente único ou todos no mesmo canal; null = indeterminado (canais não reconhecidos).</summary>
@@ -150,6 +202,8 @@ public sealed class MemoryCollector : ICollector
         int unrecognized = 0;
         long installedBytes = 0;
         var formFactors = new List<string>();
+        var caps = new List<int>();
+        var solderHints = new List<(int FormFactor, string? DeviceLocator, string? BankLabel)>();
         foreach (var s in sticks)
         {
             try
@@ -163,7 +217,10 @@ public sealed class MemoryCollector : ICollector
                 var rankV = s.L("Attributes");
                 var pn = s.S("PartNumber");
                 var speed = s.L("Speed"); var cfg = s.L("ConfiguredClockSpeed");
-                t.AddRow(s.S("DeviceLocator"),
+                var devLoc = s.S("DeviceLocator");
+                var bankLabel = s.S("BankLabel");
+                solderHints.Add((ffCode, devLoc, bankLabel));
+                t.AddRow(devLoc,
                     cap is null ? null : $"{Math.Round(cap.Value / 1073741824d):0} GB",
                     $"{type} {ff}",
                     speed is null ? null : $"{speed} MHz",
@@ -172,13 +229,21 @@ public sealed class MemoryCollector : ICollector
                     s.S("Manufacturer"), pn, s.S("SerialNumber"),
                     RamPart.Decode(pn),
                     rankV is > 0 ? $"rank {rankV}" : $"rank {Fmt.NA}");
-                var key = ChannelKey(s.S("DeviceLocator"), s.S("BankLabel"));
+                var key = ChannelKey(devLoc, bankLabel);
                 if (key is null) unrecognized++;
                 else channels.Add(key);
-                if (cap is > 0) installedBytes += cap.Value;
+                if (cap is > 0)
+                {
+                    installedBytes += cap.Value;
+                    var capGb = (int)Math.Round(cap.Value / 1073741824d);
+                    if (capGb > 0) caps.Add(capGb);
+                }
             }
             catch { unrecognized++; res.Note(Loc.T("Um pente de memória não pôde ser lido por completo", "A memory module could not be read completely")); }
         }
+        facts.RamModuleCapacitiesGB = caps;
+        facts.RamSoldered = DetectSoldered(solderHints);
+        facts.RepeatedLowMemory = HasRepeatedLowMemory();
         if (sticks.Count == 0) res.Note(Loc.T("Win32_PhysicalMemory não retornou pentes", "Win32_PhysicalMemory returned no modules"));
         // Padrão de slot não reconhecido em algum pente: não dá para afirmar nada sobre os canais.
         bool channelsKnown = sticks.Count > 0 && unrecognized == 0;

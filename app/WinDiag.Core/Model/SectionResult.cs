@@ -29,6 +29,13 @@ public sealed class InfoTable
     }
 }
 
+/// <summary>Bloco detalhado expansível dentro de um grupo (ex.: incidente de tela azul ou linha do tempo).</summary>
+/// <param name="Header">Cabeçalho curto do bloco.</param>
+/// <param name="Summary">Resumo exibido logo abaixo do cabeçalho.</param>
+/// <param name="Lines">Linhas detalhadas do bloco.</param>
+/// <param name="FolderPath">Caminho opcional de pasta existente para atalho de abertura.</param>
+public sealed record InfoDetailBlock(string Header, string Summary, IReadOnlyList<string> Lines, string? FolderPath = null);
+
 /// <summary>Bloco com título (ex.: "Processador", "Disco 0 [D:]").</summary>
 public sealed class InfoGroup
 {
@@ -38,6 +45,8 @@ public sealed class InfoGroup
     public List<InfoRow> Rows { get; } = new();
     /// <summary>Tabelas do grupo.</summary>
     public List<InfoTable> Tables { get; } = new();
+    /// <summary>Blocos detalhados do grupo.</summary>
+    public List<InfoDetailBlock> Details { get; } = new();
     /// <summary>Notas curtas exibidas abaixo do grupo (texto livre).</summary>
     public List<string> Notes { get; } = new();
 

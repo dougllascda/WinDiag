@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using WinDiag.Core;
 using WinDiag.Core.Tools;
 
@@ -38,11 +39,43 @@ public sealed class ToolHistoryWindow : Window
             foreach (var e in entries.OrderByDescending(x => x.When))
             {
                 var sp = new StackPanel();
+                var name = ToolCatalog.Get(e.ToolId)?.Name ?? e.ToolId;
                 var head = new StackPanel { Orientation = Orientation.Horizontal };
-                head.Children.Add(new TextBlock { Text = ToolCatalog.Get(e.ToolId)?.Name ?? e.ToolId, FontWeight = FontWeights.SemiBold });
+                head.Children.Add(new TextBlock { Text = name, FontWeight = FontWeights.SemiBold });
                 head.Children.Add(UiExtra.Text("  " + Fmt.DateTimeSec(e.When), "MutedBrush", 12, wrap: false));
                 sp.Children.Add(head);
                 sp.Children.Add(UiExtra.Text((e.Ok ? Loc.T("Concluída", "Completed") : Loc.T("Falhou", "Failed")) + (string.IsNullOrWhiteSpace(e.Summary) ? "" : ": " + e.Summary), e.Ok ? "OkBrush" : "BadBrush", 12.5));
+                if (e.Commands is { Count: > 0 })
+                {
+                    var cmdLabel = Ui.Muted(Loc.T("Comandos:", "Commands:"), 11.5);
+                    cmdLabel.Margin = new Thickness(0, 6, 0, 2);
+                    sp.Children.Add(cmdLabel);
+                    var cmds = new TextBox
+                    {
+                        Text = string.Join(Environment.NewLine, e.Commands),
+                        FontFamily = new FontFamily("Consolas"),
+                        FontSize = 11.5,
+                        TextWrapping = TextWrapping.Wrap,
+                        Margin = new Thickness(0, 0, 0, 2),
+                    };
+                    cmds.Style = (Style)Application.Current.FindResource("ValueBox");
+                    System.Windows.Automation.AutomationProperties.SetName(cmds, Loc.T("Comandos executados em ", "Commands run in ") + name);
+                    sp.Children.Add(cmds);
+                }
+                if (e.RebootPending)
+                {
+                    var reboot = UiExtra.Text(Loc.T("Reinício pendente para concluir.", "Restart pending to finish."), "WarnBrush", 12, FontWeights.SemiBold);
+                    reboot.Margin = new Thickness(0, 4, 0, 0);
+                    sp.Children.Add(reboot);
+                }
+                if (!string.IsNullOrWhiteSpace(e.VerifyHint))
+                    sp.Children.Add(UiExtra.Detail(Loc.T("Como verificar", "How to verify"), e.VerifyHint));
+                if (!string.IsNullOrWhiteSpace(e.IrreversibleNote))
+                {
+                    var irrev = UiExtra.Text(e.IrreversibleNote, "WarnBrush", 12, FontWeights.SemiBold);
+                    irrev.Margin = new Thickness(0, 4, 0, 0);
+                    sp.Children.Add(irrev);
+                }
                 list.Children.Add(Ui.Card(sp));
             }
         }

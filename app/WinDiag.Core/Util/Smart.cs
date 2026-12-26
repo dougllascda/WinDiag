@@ -27,6 +27,45 @@ public sealed class SmartHistoryEntry
     public long? A199 { get; set; }
 }
 
+/// <summary>Série histórica de leituras S.M.A.R.T. de um único disco físico (formato v2).</summary>
+public sealed class SmartHistorySeries
+{
+    /// <summary>Modelo do disco associado à série.</summary>
+    public string Model { get; set; } = "";
+    /// <summary>Leituras em ordem cronológica (limitadas às 60 mais recentes ao gravar).</summary>
+    public List<SmartHistoryEntry> Entries { get; set; } = new();
+}
+
+/// <summary>Classificação da tendência de setores realocados entre leituras.</summary>
+public enum SmartReallocTrendKind
+{
+    /// <summary>Sem leitura anterior utilizável para comparação.</summary>
+    NoHistory,
+    /// <summary>Identidade do disco incerta (serial ausente ou genérico); comparação omitida.</summary>
+    UncertainIdentity,
+    /// <summary>Sem aumento de setores realocados entre as leituras comparadas.</summary>
+    Stable,
+    /// <summary>Aumento detectado no contador de setores realocados.</summary>
+    Increased
+}
+
+/// <summary>Resultado da avaliação de tendência de setores realocados de um disco.</summary>
+/// <param name="Kind">Classificação da tendência.</param>
+/// <param name="PreviousValue">Valor anterior do atributo 5, se houver.</param>
+/// <param name="PreviousDate">Data da leitura anterior usada na comparação, se houver.</param>
+/// <param name="CurrentValue">Valor atual do atributo 5, se houver.</param>
+/// <param name="CurrentDate">Data da leitura atual.</param>
+/// <param name="Delta">Diferença positiva entre a leitura atual e a anterior (0 nos demais casos).</param>
+/// <param name="Summary">Resumo localizado da tendência.</param>
+public sealed record SmartReallocTrend(
+    SmartReallocTrendKind Kind,
+    long? PreviousValue,
+    string? PreviousDate,
+    long? CurrentValue,
+    string CurrentDate,
+    long Delta,
+    string Summary);
+
 /// <summary>Leitura S.M.A.R.T. de uma instância WMI (um disco).</summary>
 /// <param name="Instance">InstanceName da WMI (contém "Prod_modelo").</param>
 /// <param name="Predict">PredictFailure informado pelo disco.</param>
@@ -45,6 +84,15 @@ public static class Smart
 {
     /// <summary>Opções do JSON do histórico: indentado para facilitar inspeção manual.</summary>
     private static readonly JsonSerializerOptions HistoryJson = new() { WriteIndented = true };
+
+    /// <summary>Quantidade máxima de entradas preservadas por disco ao gravar a série histórica.</summary>
+    private const int MaxSeriesEntries = 60;
+
+    /// <summary>Seriais genéricos ou placeholders que não identificam um disco físico com segurança.</summary>
+    private static readonly HashSet<string> PlaceholderSerials = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "12345678", "NA", "NONE", "UNKNOWN", "DEFAULT", "GENERIC", "TOBEFILLEDBYOEM", "SERIAL"
+    };
 
     /// <summary>Nomes em pt-BR dos atributos exibidos.</summary>
     public static readonly Dictionary<int, string> Names = new()
@@ -190,6 +238,16 @@ public static class Smart
         return result;
     }
 
+    /// <summary>Indica se o número de série do disco é confiável para identificar o dispositivo no histórico.</summary>
+    /// <param name="serial">Número de série informado pelo Windows ou pelo disco.</param>
+    public static bool IsReliableDiskSerial(string? serial)
+    {
+        if (string.IsNullOrWhiteSpace(serial)) return false;
+        var alnum = Norm(serial);
+        if (alnum.Length < 4 || alnum.All(c => c == '0')) return false;
+        return !PlaceholderSerials.Contains(alnum);
+    }
+
     /// <summary>SHA-256 do número de série (o histórico nunca guarda o serial em claro); null se vazio.</summary>
     public static string? SerialHash(string? serial)
     {
@@ -222,14 +280,7 @@ public static class Smart
             foreach (var p in doc.RootElement.EnumerateObject())
             {
                 if (p.Value.ValueKind != JsonValueKind.Object) continue;
-                h[p.Name] = new SmartHistoryEntry
-                {
-                    Date = p.Value.TryGetProperty("Date", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString() ?? "" : "",
-                    A5 = Num(p.Value, "A5"),
-                    A197 = Num(p.Value, "A197"),
-                    A198 = Num(p.Value, "A198"),
-                    A199 = Num(p.Value, "A199"),
-                };
+                h[p.Name] = ParseEntry(p.Value);
             }
         }
         catch (Exception ex)
@@ -238,6 +289,130 @@ public static class Smart
         }
         return h;
     }
+
+    /// <summary>Lê o histórico em série (v2) ou o formato legado de entrada única (v1), descartando BOM UTF-8.</summary>
+    /// <param name="error">Mensagem de erro caso a leitura falhe; null em sucesso.</param>
+    /// <param name="file">Caminho alternativo do arquivo JSON (opcional).</param>
+    public static Dictionary<string, SmartHistorySeries> LoadHistorySeries(out string? error, string? file = null)
+    {
+        error = null;
+        var result = new Dictionary<string, SmartHistorySeries>();
+        var f = file ?? HistoryFile;
+        try
+        {
+            if (!File.Exists(f)) return result;
+            var bytes = File.ReadAllBytes(f);
+            int skip = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
+            using var doc = JsonDocument.Parse(new ReadOnlyMemory<byte>(bytes, skip, bytes.Length - skip));
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return result;
+            foreach (var p in doc.RootElement.EnumerateObject())
+            {
+                if (p.Value.ValueKind != JsonValueKind.Object) continue;
+                if (p.Value.TryGetProperty("Entries", out var entriesEl) && entriesEl.ValueKind == JsonValueKind.Array)
+                {
+                    var s = new SmartHistorySeries
+                    {
+                        Model = p.Value.TryGetProperty("Model", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() ?? "" : ""
+                    };
+                    foreach (var item in entriesEl.EnumerateArray())
+                        if (item.ValueKind == JsonValueKind.Object) s.Entries.Add(ParseEntry(item));
+                    result[p.Name] = s;
+                }
+                else if (p.Value.TryGetProperty("Date", out _) || p.Value.TryGetProperty("A5", out _)
+                    || p.Value.TryGetProperty("A197", out _) || p.Value.TryGetProperty("A198", out _) || p.Value.TryGetProperty("A199", out _))
+                {
+                    result[p.Name] = new SmartHistorySeries { Entries = new List<SmartHistoryEntry> { ParseEntry(p.Value) } };
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message.Trim();
+        }
+        return result;
+    }
+
+    /// <summary>Grava as séries históricas (v2), mantendo no máximo 60 entradas mais recentes por disco.</summary>
+    /// <param name="series">Mapa hash-do-serial para série de leituras.</param>
+    /// <param name="file">Caminho alternativo do arquivo JSON (opcional).</param>
+    public static string? SaveHistorySeries(Dictionary<string, SmartHistorySeries> series, string? file = null)
+    {
+        try
+        {
+            var trimmed = new Dictionary<string, SmartHistorySeries>(series.Count);
+            foreach (var (key, value) in series)
+            {
+                var entries = value.Entries.Count > MaxSeriesEntries
+                    ? value.Entries.Skip(value.Entries.Count - MaxSeriesEntries).ToList()
+                    : new List<SmartHistoryEntry>(value.Entries);
+                trimmed[key] = new SmartHistorySeries { Model = value.Model, Entries = entries };
+            }
+            var f = file ?? HistoryFile;
+            var dir = Path.GetDirectoryName(f);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            var json = JsonSerializer.Serialize(trimmed, HistoryJson);
+            File.WriteAllText(f, json, new UTF8Encoding(true));
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return ex.Message.Trim();
+        }
+    }
+
+    /// <summary>Avalia a tendência de setores realocados (atributo 5) comparando a leitura atual com a última anterior válida.</summary>
+    /// <param name="serialHash">Hash SHA-256 de um serial confiável; null ou vazio omite a comparação.</param>
+    /// <param name="currentRealloc">Valor atual do atributo 5.</param>
+    /// <param name="todayDate">Data da leitura atual.</param>
+    /// <param name="series">Série histórica do disco, se existir.</param>
+    public static SmartReallocTrend EvaluateReallocationTrend(string? serialHash, long? currentRealloc, string todayDate, SmartHistorySeries? series)
+    {
+        if (string.IsNullOrWhiteSpace(serialHash))
+            return new SmartReallocTrend(SmartReallocTrendKind.UncertainIdentity, null, null, currentRealloc, todayDate, 0,
+                Loc.T("Identidade do disco incerta — comparação omitida.", "Disk identity uncertain — comparison omitted."));
+
+        SmartHistoryEntry? prev = null;
+        if (currentRealloc is not null && series is not null)
+        {
+            for (int i = series.Entries.Count - 1; i >= 0; i--)
+            {
+                if (series.Entries[i].A5 is not null) { prev = series.Entries[i]; break; }
+            }
+        }
+        if (currentRealloc is null || prev is null)
+            return new SmartReallocTrend(SmartReallocTrendKind.NoHistory, null, null, currentRealloc, todayDate, 0,
+                Loc.T("Sem histórico anterior de realocação para comparação.", "No previous reallocation history for comparison."));
+
+        long prevVal = prev.A5!.Value;
+        long currVal = currentRealloc.Value;
+        if (currVal == prevVal)
+            return new SmartReallocTrend(SmartReallocTrendKind.Stable, prevVal, prev.Date, currVal, todayDate, 0,
+                Loc.T($"Sem aumento entre as leituras ({prev.Date}: {prevVal} → {todayDate}: {currVal}).",
+                    $"No increase between readings ({prev.Date}: {prevVal} → {todayDate}: {currVal})."));
+
+        if (currVal > prevVal)
+        {
+            long delta = currVal - prevVal;
+            return new SmartReallocTrend(SmartReallocTrendKind.Increased, prevVal, prev.Date, currVal, todayDate, delta,
+                Loc.T($"Aumento de {delta} setor(es) realocado(s) ({prev.Date}: {prevVal} → {todayDate}: {currVal}). Faça backup e verifique com o utilitário do fabricante.",
+                    $"Increase of {delta} reallocated sector(s) ({prev.Date}: {prevVal} → {todayDate}: {currVal}). Back up and check with the manufacturer's utility."));
+        }
+
+        return new SmartReallocTrend(SmartReallocTrendKind.NoHistory, prevVal, prev.Date, currVal, todayDate, 0,
+            Loc.T($"Valor atual ({currVal}) menor que o anterior ({prev.Date}: {prevVal}); comparação omitida.",
+                $"Current value ({currVal}) is lower than previous ({prev.Date}: {prevVal}); comparison omitted."));
+    }
+
+    /// <summary>Converte um objeto JSON em <see cref="SmartHistoryEntry"/>.</summary>
+    /// <param name="e">Elemento JSON da entrada.</param>
+    private static SmartHistoryEntry ParseEntry(JsonElement e) => new()
+    {
+        Date = e.TryGetProperty("Date", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString() ?? "" : "",
+        A5 = Num(e, "A5"),
+        A197 = Num(e, "A197"),
+        A198 = Num(e, "A198"),
+        A199 = Num(e, "A199"),
+    };
 
     /// <summary>Lê um número inteiro opcional do JSON; ausente ou de outro tipo vira null (entradas antigas/corrompidas não derrubam a leitura).</summary>
     private static long? Num(JsonElement e, string name)

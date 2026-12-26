@@ -79,6 +79,12 @@ public sealed class SystemFacts
     public int? RamMaxCapacityGB { get; set; }
     /// <summary>Formato dos módulos de memória (ex.: "DIMM", "SODIMM"). Null se não identificado.</summary>
     public string? RamFormFactor { get; set; }
+    /// <summary>Capacidade arredondada em GB de cada pente de memória instalado.</summary>
+    public List<int> RamModuleCapacitiesGB { get; set; } = new();
+    /// <summary>true se há memória soldada na placa; false se todos os pentes são removíveis (DIMM/SODIMM); null se incerto.</summary>
+    public bool? RamSoldered { get; set; }
+    /// <summary>true se ao menos duas sessões de Trabalho salvas indicaram falta de memória.</summary>
+    public bool RepeatedLowMemory { get; set; }
     /// <summary>RAM para comparar com limiares (16/32 GB): a instalada, se lida; senão a visível.</summary>
     public double RamForThresholdGB => RamInstalledGB > 0 ? RamInstalledGB : RamGB;
     /// <summary>RAM disponível, em GB.</summary>

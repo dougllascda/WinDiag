@@ -229,6 +229,36 @@ public sealed class OptimizationsView : UserControl
             _ => Ui.Res("MutedBrush"),
         };
         left.Children.Add(new TextBlock { Text = st.StatusText, Foreground = brush, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
+        if (st.Kind == FixStatusKind.AtivoWinDiag)
+        {
+            var actions = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+            var verify = new Button { Content = Loc.T("Verificar resultado", "Verify result"), Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 8, 4) };
+            verify.Click += async (_, _) =>
+            {
+                verify.IsEnabled = false;
+                try { await _rescan(); } catch { /* falha na releitura não quebra a tela */ }
+                finally { verify.IsEnabled = true; }
+            };
+            var compare = new Button { Content = Loc.T("Comparar sessões", "Compare sessions"), Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 8, 4) };
+            compare.Click += (_, _) => Ui.OpenTab("capture");
+            var undo = new Button
+            {
+                Content = Loc.T("Desfazer esta alteração", "Undo this change"),
+                Padding = new Thickness(10, 4, 10, 4),
+                Margin = new Thickness(0, 0, 0, 4),
+                IsEnabled = st.CanToggle && facts.IsAdmin && !inapplicable,
+            };
+            if (!facts.IsAdmin && st.CanToggle) undo.ToolTip = Loc.T("Alterações exigem executar como administrador.", "Changes require running as administrator.");
+            undo.Click += async (_, _) => await ToggleAsync(st);
+            actions.Children.Add(verify);
+            actions.Children.Add(compare);
+            actions.Children.Add(undo);
+            left.Children.Add(actions);
+        }
+        else if (st.Kind == FixStatusKind.AtivoExterno)
+        {
+            left.Children.Add(Ui.Muted(Loc.T("Estado atual aplicado fora do WinDiag (ou padrão do Windows). O WinDiag não tem valor anterior salvo para desfazer.", "Current state was set outside WinDiag (or is the Windows default). WinDiag has no saved previous value to revert to."), 12));
+        }
         g.Children.Add(left);
 
         var tg = new ToggleButton

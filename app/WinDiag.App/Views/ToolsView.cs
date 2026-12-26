@@ -510,6 +510,31 @@ public sealed class ToolsView : UserControl
             if (!res.Ok && !string.IsNullOrWhiteSpace(res.Error)) _result.Children.Add(UiExtra.Text(Loc.T("Erro: ", "Error: ") + res.Error, "BadBrush", 12.5));
             if (res.RebootNeeded || Tool.NeedsRestart)
                 _result.Children.Add(UiExtra.Text(Loc.T("Reinicie o PC para concluir.", "Restart the PC to finish."), "WarnBrush", 12.5, FontWeights.SemiBold));
+            if (Tool.Commands.Count > 0)
+            {
+                var cmdLabel = Ui.Muted(Loc.T("Comandos executados:", "Commands run:"), 11.5);
+                cmdLabel.Margin = new Thickness(0, 6, 0, 2);
+                _result.Children.Add(cmdLabel);
+                var cmds = new TextBox
+                {
+                    Text = string.Join(Environment.NewLine, Tool.Commands),
+                    FontFamily = new FontFamily("Consolas"),
+                    FontSize = 11.5,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 0, 0, 2),
+                };
+                cmds.Style = (Style)Application.Current.FindResource("ValueBox");
+                System.Windows.Automation.AutomationProperties.SetName(cmds, Loc.T("Comandos executados em ", "Commands run in ") + Tool.Name);
+                _result.Children.Add(cmds);
+            }
+            if (ToolRunner.VerifyHintFor(Tool.Id) is { Length: > 0 } verifyHint)
+                _result.Children.Add(UiExtra.Detail(Loc.T("Como verificar", "How to verify"), verifyHint));
+            if (ToolRunner.IrreversibleNoteFor(Tool.Id) is { Length: > 0 } irrev)
+            {
+                var note = UiExtra.Text(irrev, "WarnBrush", 12, FontWeights.SemiBold);
+                note.Margin = new Thickness(0, 4, 0, 0);
+                _result.Children.Add(note);
+            }
             if (!Tool.ReadOnly && res.Ok)
             {
                 var again = new Button { Content = Loc.T("Ler de novo", "Scan again"), Padding = new Thickness(12, 5, 12, 5), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) };

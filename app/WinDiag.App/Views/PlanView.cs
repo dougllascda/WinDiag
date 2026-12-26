@@ -126,12 +126,14 @@ public sealed class PlanView : UserControl
 
         var titleBox = new StackPanel();
         titleBox.Children.Add(UiExtra.Text(s.Title, "TextBrush", 14.5, FontWeights.SemiBold));
-        var badges = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+        var badges = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
         badges.Children.Add(s.Cost == ActionCost.Gratis ? UiExtra.Pill(Loc.T("GRÁTIS", "FREE"), "OkBrush") : UiExtra.Pill("HARDWARE", "InfoBrush"));
         var sev = Ui.Badge(new Finding(s.Sev, "", ""));
-        sev.Margin = new Thickness(0, 0, 8, 0);
+        sev.Margin = new Thickness(0, 0, 8, 2);
         sev.VerticalAlignment = VerticalAlignment.Center;
         badges.Children.Add(sev);
+        badges.Children.Add(ConfidencePill(s.Confidence));
+        badges.Children.Add(RiskPill(s.Risk));
         titleBox.Children.Add(badges);
         Grid.SetColumn(titleBox, 1);
         head.Children.Add(titleBox);
@@ -153,6 +155,7 @@ public sealed class PlanView : UserControl
         var what = Ui.Simple && !string.IsNullOrWhiteSpace(s.Simple) ? s.Simple : s.What;
         if (!string.IsNullOrWhiteSpace(what)) detail.Children.Add(UiExtra.Detail(Loc.T("O que fazer", "What to do"), what));
         if (!string.IsNullOrWhiteSpace(s.Gain)) detail.Children.Add(UiExtra.Detail(Loc.T("Ganho esperado", "Expected gain"), s.Gain));
+        if (!string.IsNullOrWhiteSpace(s.PostActionHint)) detail.Children.Add(UiExtra.Detail(Loc.T("Após o ajuste", "After the change"), s.PostActionHint));
 
         var buttons = new WrapPanel { Margin = new Thickness(0, 8, 0, 2) };
         if (!string.IsNullOrWhiteSpace(s.FixId) && _available.Contains(s.FixId))
@@ -183,5 +186,35 @@ public sealed class PlanView : UserControl
         var card = Ui.Card(body);
         if (done) card.Opacity = 0.55;
         return card;
+    }
+
+    /// <summary>Pílula compacta com o nível de confiança da evidência.</summary>
+    /// <param name="confidence">Nível de confiança.</param>
+    private static Border ConfidencePill(EvidenceConfidence confidence)
+    {
+        var (text, brush) = confidence switch
+        {
+            EvidenceConfidence.Alta => (Loc.T("Confiança: alta", "Confidence: high"), "OkBrush"),
+            EvidenceConfidence.Baixa => (Loc.T("Confiança: baixa", "Confidence: low"), "MutedBrush"),
+            _ => (Loc.T("Confiança: moderada", "Confidence: moderate"), "InfoBrush"),
+        };
+        var pill = UiExtra.Pill(text, brush);
+        pill.Margin = new Thickness(0, 0, 8, 2);
+        return pill;
+    }
+
+    /// <summary>Pílula compacta com o risco estimado do passo.</summary>
+    /// <param name="risk">Nível de risco.</param>
+    private static Border RiskPill(ActionRisk risk)
+    {
+        var (text, brush) = risk switch
+        {
+            ActionRisk.Alto => (Loc.T("Risco: alto", "Risk: high"), "BadBrush"),
+            ActionRisk.Medio => (Loc.T("Risco: médio", "Risk: medium"), "WarnBrush"),
+            _ => (Loc.T("Risco: baixo", "Risk: low"), "OkBrush"),
+        };
+        var pill = UiExtra.Pill(text, brush);
+        pill.Margin = new Thickness(0, 0, 8, 2);
+        return pill;
     }
 }

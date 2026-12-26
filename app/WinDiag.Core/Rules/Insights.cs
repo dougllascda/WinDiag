@@ -509,6 +509,161 @@ public static class Insights
                     simple: Loc.T("Os pentes de memória estão nos encaixes errados e trabalham com metade da velocidade. Trocá-los de lugar resolve, sem gastar nada.",
                         "The memory modules are in the wrong slots and work at half the speed. Moving them fixes it at no cost."));
         }
+
+        EvaluateRamUpgrade(res, f);
+    }
+
+    /// <summary>Descreve a configuração física atual dos pentes (ex.: "2 × 4 GB DDR4-2666"), ou null se não houver dados.</summary>
+    /// <param name="f">Fatos coletados.</param>
+    private static string? FormatRamLayout(SystemFacts f)
+    {
+        string sticks = "";
+        if (f.RamModuleCapacitiesGB.Count > 0)
+        {
+            var caps = f.RamModuleCapacitiesGB;
+            sticks = caps.Distinct().Count() == 1
+                ? $"{caps.Count} × {caps[0]} GB"
+                : string.Join(" + ", caps.Select(c => $"{c} GB"));
+        }
+        else if (f.RamModules > 0 && f.RamInstalledGB > 0)
+        {
+            var each = Math.Round(f.RamInstalledGB / f.RamModules);
+            if (each > 0) sticks = $"{f.RamModules} × {each:0} GB";
+        }
+        if (sticks.Length == 0) return null;
+        var speed = Pos(f.RamConfiguredMTs) ?? Pos(f.RamRatedMTs);
+        var spec = !string.IsNullOrWhiteSpace(f.RamType) && speed is { } sp ? $" {f.RamType}-{sp}"
+            : !string.IsNullOrWhiteSpace(f.RamType) ? $" {f.RamType}"
+            : "";
+        return sticks + spec;
+    }
+
+    /// <summary>
+    /// Avalia a necessidade de expansão de RAM quando a capacidade ou a memória disponível está apertada.
+    /// Em leitura isolada emite orientação informativa para confirmar antes de comprar; em evidência repetida
+    /// adapta a recomendação a memória soldada, slots desconhecidos, slot livre ou todos os slots ocupados.
+    /// </summary>
+    /// <param name="res">Seção em construção.</param>
+    /// <param name="f">Fatos coletados.</param>
+    internal static void EvaluateRamUpgrade(SectionResult res, SystemFacts f)
+    {
+        bool constrained = f.RamForThresholdGB > 0 && (f.RamForThresholdGB <= 8 || (f.RamGB > 0 && (f.AvailPct < 20 || f.AvailGB < 3)));
+        if (!constrained) return;
+
+        string? layout = FormatRamLayout(f);
+        string layoutEv = layout is not null
+            ? layout
+            : Loc.T($"{Fmt.Num(f.RamForThresholdGB)} GB de RAM", $"{Fmt.Num(f.RamForThresholdGB)} GB RAM");
+        string manualCaveats = Loc.T(
+            "Confirme no manual do modelo/placa: capacidade máxima por slot, tipo DDR, tensão e formato.",
+            "Confirm in the model/board manual: max capacity per slot, DDR type, voltage, and form factor.");
+        string maxNote = f.RamMaxCapacityGB is > 0
+            ? Loc.T(
+                $" Máximo reportado pelo firmware/SMBIOS: {f.RamMaxCapacityGB} GB (valide no manual antes da compra).",
+                $" Maximum reported by firmware/SMBIOS: {f.RamMaxCapacityGB} GB (validate in the manual before purchase).")
+            : "";
+
+        if (!f.RepeatedLowMemory)
+        {
+            string layoutClause = layout is not null
+                ? Loc.T($" Configuração atual: {layout}.", $" Current layout: {layout}.")
+                : "";
+            res.Find(Severity.Info,
+                Loc.T("Capacidade de RAM sob pressão (leitura isolada)", "RAM capacity under pressure (isolated reading)"),
+                Loc.T($"{layoutEv}; {Fmt.Num(f.AvailGB)} GB disponíveis ({Fmt.Num(f.AvailPct, 1)}%)",
+                      $"{layoutEv}; {Fmt.Num(f.AvailGB)} GB available ({Fmt.Num(f.AvailPct, 1)}%)"),
+                Lim(Loc.T("capacidade de memória nesta leitura única.", "memory capacity in this single reading.")) +
+                layoutClause +
+                Loc.T(" Uma leitura isolada não basta para recomendar compra de hardware.",
+                      " A single reading is not enough to recommend buying hardware."),
+                Loc.T($"O que dá para melhorar: repita a medição ou faça uma captura de Trabalho com seu uso normal antes de comprar memória. {manualCaveats}{maxNote}",
+                      $"What can be improved: repeat the measurement or run a Work capture during normal use before buying memory. {manualCaveats}{maxNote}"),
+                "", 20, id: "analise.ram_upgrade_advisor",
+                simple: Loc.T("A memória livre está baixa nesta leitura, mas antes de pensar em comprar mais RAM vale repetir o teste em uma sessão de Trabalho.",
+                              "Free memory is low in this reading, but before considering buying more RAM, repeat the test in a Work session."));
+            return;
+        }
+
+        int occupied = Math.Max(f.RamModules, f.RamModuleCapacitiesGB.Count);
+        string title = Loc.T("Pouca RAM recorrente — avaliar expansão", "Repeated low RAM — evaluate upgrade");
+        string ev = Loc.T($"{layoutEv}; baixa memória em sessões de Trabalho repetidas",
+                          $"{layoutEv}; low memory across repeated Work sessions");
+
+        if (f.RamSoldered == true)
+        {
+            res.Find(Severity.Aviso, title, ev,
+                Lim(Loc.T("capacidade de memória (soldada na placa).", "memory capacity (soldered on the board).")) +
+                Loc.T(" A memória soldada não pode ser substituída.", " Soldered memory cannot be replaced."),
+                Fix(Loc.T($"consulte o manual do modelo para saber se existe um slot de expansão livre antes de comprar memória. {manualCaveats}{maxNote}",
+                          $"check the model manual to see if there is a free expansion slot before buying memory. {manualCaveats}{maxNote}"),
+                    false,
+                    Loc.T("mais folga para multitarefa se houver slot disponível.", "more headroom for multitasking if a slot is available.")),
+                "", 60, id: "analise.ram_upgrade_advisor",
+                simple: Loc.T("Faltou memória em mais de uma sessão, mas sua RAM parece soldada e não pode ser trocada. Veja no manual se há um slot livre.",
+                              "Memory ran low in more than one session, but your RAM appears soldered and cannot be replaced. Check the manual for a free slot."));
+            return;
+        }
+
+        if (f.RamSlotsTotal is null or <= 0)
+        {
+            res.Find(Severity.Aviso, title, ev,
+                Lim(Loc.T("capacidade de memória (quantidade de slots não identificada).", "memory capacity (slot count not identified).")),
+                Fix(Loc.T($"verifique a quantidade de slots fisicamente ou no manual do modelo antes de comprar memória. {manualCaveats}{maxNote}",
+                          $"verify the slot count physically or in the model manual before buying memory. {manualCaveats}{maxNote}"),
+                    false,
+                    Loc.T("mais folga para multitarefa e menos uso do disco como memória.", "more headroom for multitasking and less disk paging.")),
+                "", 60, id: "analise.ram_upgrade_advisor",
+                simple: Loc.T("Faltou memória em mais de uma sessão. Antes de comprar, confirme no manual ou abrindo o equipamento quantos slots existem.",
+                              "Memory ran low in more than one session. Before buying, confirm how many slots exist in the manual or physically."));
+            return;
+        }
+
+        int totalSlots = f.RamSlotsTotal.Value;
+        if (totalSlots > occupied)
+        {
+            int freeSlots = totalSlots - occupied;
+            res.Find(Severity.Aviso, title,
+                Loc.T($"{layoutEv}; {occupied}/{totalSlots} slots ocupados", $"{layoutEv}; {occupied}/{totalSlots} slots occupied"),
+                Lim(Loc.T("capacidade de memória com slot livre disponível.", "memory capacity with a free slot available.")) +
+                Loc.T($" Há {freeSlots} slot(s) livre(s), então não é preciso descartar os pentes atuais.",
+                      $" There is/are {freeSlots} free slot(s), so existing modules do not need to be replaced."),
+                Fix(Loc.T($"adicionar um módulo compatível (mesmo tipo, velocidade e capacidade quando possível) em vez de substituir os existentes. {manualCaveats}{maxNote}",
+                          $"add a matching module (same type, speed, and capacity when possible) instead of replacing existing modules. {manualCaveats}{maxNote}"),
+                    false,
+                    Loc.T("mais folga em multitarefa e menor paginação no disco.", "more multitasking headroom and less disk paging.")),
+                "", 60, id: "analise.ram_upgrade_advisor",
+                simple: Loc.T("Faltou memória em mais de uma sessão, e há slot livre para adicionar outro pente compatível sem trocar o que já existe.",
+                              "Memory ran low in more than one session, and there is a free slot to add a matching module without replacing what you have."));
+            return;
+        }
+
+        // Todos os slots ocupados: sugerir substituição dos pentes atuais.
+        int curTotal = f.RamModuleCapacitiesGB.Count > 0 ? f.RamModuleCapacitiesGB.Sum() : (int)Math.Round(f.RamForThresholdGB);
+        int targetTotal = curTotal * 2;
+        if (f.RamMaxCapacityGB is > 0 && targetTotal > f.RamMaxCapacityGB.Value)
+            targetTotal = f.RamMaxCapacityGB.Value;
+        string replaceWhat = layout is not null
+            ? layout
+            : Loc.T($"{occupied} pente(s) atual(is)", $"{occupied} current module(s)");
+        string targetKit = targetTotal > curTotal && totalSlots > 0 && targetTotal % totalSlots == 0
+            ? $"{totalSlots} × {targetTotal / totalSlots} GB"
+            : $"{targetTotal} GB";
+        string suggest = targetTotal > curTotal
+            ? Loc.T($"avaliar a troca dos módulos {replaceWhat} por {targetKit} (todos os {totalSlots} slots estão ocupados). {manualCaveats}{maxNote}",
+                    $"evaluate replacing {replaceWhat} with {targetKit} (all {totalSlots} slots are occupied). {manualCaveats}{maxNote}")
+            : Loc.T($"todos os {totalSlots} slots estão ocupados ({replaceWhat}) e o firmware/SMBIOS reporta máximo de {f.RamMaxCapacityGB} GB; valide no manual antes da compra. {manualCaveats}",
+                    $"all {totalSlots} slots are occupied ({replaceWhat}) and firmware/SMBIOS reports a {f.RamMaxCapacityGB} GB max; validate in the manual before purchase. {manualCaveats}");
+        string simpleAll = targetTotal > curTotal
+            ? Loc.T($"Faltou memória em mais de uma sessão e todos os slots estão ocupados. Para expandir, será preciso substituir os módulos ({replaceWhat}), por exemplo por {targetKit}, após confirmar no manual.",
+                    $"Memory ran low in more than one session and all slots are occupied. Upgrading requires replacing {replaceWhat}, for example with {targetKit}, after checking the manual.")
+            : Loc.T($"Faltou memória em mais de uma sessão e todos os slots estão ocupados ({replaceWhat}). Confirme no manual a capacidade máxima antes de comprar.",
+                    $"Memory ran low in more than one session and all slots are occupied ({replaceWhat}). Confirm the maximum capacity in the manual before buying.");
+        res.Find(Severity.Aviso, title,
+            Loc.T($"{layoutEv}; {occupied}/{totalSlots} slots ocupados", $"{layoutEv}; {occupied}/{totalSlots} slots occupied"),
+            Lim(Loc.T("capacidade de memória com todos os slots ocupados.", "memory capacity with all slots occupied.")),
+            Fix(suggest, false, Loc.T("mais folga em multitarefa e menor paginação no disco.", "more multitasking headroom and less disk paging.")),
+            "", 60, id: "analise.ram_upgrade_advisor",
+            simple: simpleAll);
     }
 
     // ------------------------------------------------------------------ Resizable BAR

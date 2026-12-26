@@ -146,7 +146,7 @@ public sealed class StorageCollector : ICollector
 
         // --- S.M.A.R.T. bruto ---
         var smart = ReadSmart(facts, res);
-        var hist = Smart.LoadHistory(out var histErr);
+        var hist = Smart.LoadHistorySeries(out var histErr);
         if (histErr != null)
             res.Note(Loc.T("Histórico S.M.A.R.T. ilegível (smart_history.json): " + histErr + " - comparação com leitura anterior indisponível", "S.M.A.R.T. history unreadable (smart_history.json): " + histErr + " - comparison with the previous reading unavailable"));
         bool smartRead = false;
@@ -219,14 +219,16 @@ public sealed class StorageCollector : ICollector
                 long? pend = a.TryGetValue(197, out var a197) ? a197.Raw : null;
                 long? unc = a.TryGetValue(198, out var a198) ? a198.Raw : null;
                 long? crc = a.TryGetValue(199, out var a199) ? a199.Raw : null;
-                var skey = Smart.SerialHash(d.Serial);
-                SmartHistoryEntry? prev = null;
-                if (skey != null && hist.TryGetValue(skey, out var pe)) prev = pe;
-                long? dReal = null, dPend = null, dCrc = null;
+                var skey = Smart.IsReliableDiskSerial(d.Serial) ? Smart.SerialHash(d.Serial) : null;
+                SmartHistorySeries? series = skey != null && hist.TryGetValue(skey, out var se) ? se : null;
+                SmartHistoryEntry? prev = series?.Entries.LastOrDefault();
+                var trend = Smart.EvaluateReallocationTrend(skey, realloc, today, series);
+                g.Add(Loc.T("Tendência de realocação", "Reallocation trend"), trend.Summary,
+                    trend.Kind == SmartReallocTrendKind.Increased ? Severity.Atencao : null);
+                long? dPend = null, dCrc = null;
                 if (prev != null)
                 {
                     g.Add(Loc.T("Leitura anterior", "Previous reading"), prev.Date);
-                    if (realloc != null && prev.A5 != null) dReal = realloc - prev.A5;
                     if (pend != null && prev.A197 != null) dPend = pend - prev.A197;
                     if (crc != null && prev.A199 != null) dCrc = crc - prev.A199;
                 }
@@ -249,13 +251,13 @@ public sealed class StorageCollector : ICollector
                         simple: Loc.T("O disco tem partes que não consegue mais ler. Isso pode causar travadas e perda de arquivos; faça backup e considere trocá-lo.", "The disk has areas it can no longer read. This can cause freezes and file loss; back up and consider replacing it."));
                     emitted = true;
                 }
-                else if (dReal > 0)
+                else if (trend.Kind == SmartReallocTrendKind.Increased)
                 {
                     res.Find(Severity.Atencao, Loc.T("Setores realocados aumentando: ", "Reallocated sectors increasing: ") + label,
-                        Loc.T($"{realloc} setor(es) (antes {prev!.A5} em {prev.Date})", $"{realloc} sector(s) (previously {prev!.A5} on {prev.Date})"),
+                        trend.Summary,
                         Loc.T("O número de setores realocados cresceu desde a última leitura: o disco continua perdendo setores, o que costuma preceder falha.", "The number of reallocated sectors has grown since the last reading: the disk keeps losing sectors, which often precedes failure."),
-                        Loc.T("Faça backup e acompanhe; considere trocar o disco.", "Back up and keep monitoring; consider replacing the disk."), id: "storage.realloc_growing." + d.Id,
-                        simple: Loc.T("O disco continua perdendo pedaços da sua área útil, o que costuma anteceder uma falha. Faça backup e acompanhe.", "The disk keeps losing parts of its usable area, which often precedes a failure. Back up and keep monitoring."));
+                        Loc.T("Faça backup e verifique o disco com o utilitário do fabricante; considere trocar o disco.", "Back up and check the disk with the manufacturer's utility; consider replacing the disk."), id: "storage.realloc_growing." + d.Id,
+                        simple: Loc.T("O disco continua perdendo pedaços da sua área útil, o que costuma anteceder uma falha. Faça backup e verifique com o utilitário do fabricante.", "The disk keeps losing parts of its usable area, which often precedes a failure. Back up and check with the manufacturer's utility."));
                     emitted = true;
                 }
                 else if (realloc > 0)
@@ -304,7 +306,22 @@ public sealed class StorageCollector : ICollector
                     res.Find(Severity.Ok, "S.M.A.R.T. " + label, Loc.T("Sem setores ruins, realocados ou erros de CRC", "No bad sectors, reallocated sectors or CRC errors"), id: "storage.smart_ok." + d.Id);
 
                 if (skey != null)
-                    hist[skey] = new SmartHistoryEntry { Date = today, A5 = realloc, A197 = pend, A198 = unc, A199 = crc };
+                {
+                    if (!hist.TryGetValue(skey, out var target))
+                    {
+                        target = new SmartHistorySeries { Model = d.Name };
+                        hist[skey] = target;
+                    }
+                    else if (string.IsNullOrWhiteSpace(target.Model))
+                    {
+                        target.Model = d.Name;
+                    }
+                    var entry = new SmartHistoryEntry { Date = today, A5 = realloc, A197 = pend, A198 = unc, A199 = crc };
+                    if (target.Entries.Count > 0 && target.Entries[^1].Date == today)
+                        target.Entries[^1] = entry;
+                    else
+                        target.Entries.Add(entry);
+                }
             }
             catch (Exception ex) { res.Note(Loc.T($"Disco {d.Id}: leitura parcial (", $"Disk {d.Id}: partial reading (") + ex.Message.Trim() + ")"); }
         }
@@ -317,7 +334,7 @@ public sealed class StorageCollector : ICollector
         {
             if (facts.IsAdmin)
             {
-                var e = Smart.SaveHistory(hist);
+                var e = Smart.SaveHistorySeries(hist);
                 if (e != null) res.Note(Loc.T("Não foi possível gravar o histórico S.M.A.R.T. (smart_history.json): ", "Could not save the S.M.A.R.T. history (smart_history.json): ") + e);
             }
             else res.Note(Loc.T("Histórico S.M.A.R.T. não gravado: exige administrador - comparação com leituras futuras indisponível", "S.M.A.R.T. history not saved: requires administrator - comparison with future readings unavailable"));
@@ -334,6 +351,49 @@ public sealed class StorageCollector : ICollector
         // --- Steam ---
         try { CollectSteam(facts, res, letterDisk); }
         catch (Exception ex) { res.Note(Loc.T("Bibliotecas Steam: ", "Steam libraries: ") + ex.Message.Trim()); }
+
+        // --- USB: Código 43 ---
+        try
+        {
+            var usb43 = new List<RawUsbDevice>();
+            var pnpRows = Wmi.Query("SELECT Name, Description, PNPDeviceID, ConfigManagerErrorCode FROM Win32_PnPEntity WHERE ConfigManagerErrorCode = 43", onError: e => res.Note("Win32_PnPEntity (USB): " + e));
+            try
+            {
+                foreach (var o in pnpRows)
+                {
+                    var name = o.S("Name") ?? "";
+                    var pnp = o.S("PNPDeviceID") ?? "";
+                    if (!pnp.StartsWith(@"USB\", StringComparison.OrdinalIgnoreCase) && !name.Contains("USB", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    usb43.Add(new RawUsbDevice(name, pnp, (int)(o.L("ConfigManagerErrorCode") ?? 0), o.S("Description")));
+                }
+            }
+            finally { Wmi.DisposeAll(pnpRows); }
+            UsbDiagnostics.AnalyzePnpError43(usb43, res);
+        }
+        catch (Exception ex) { res.Note(Loc.T("Diagnóstico USB (Código 43): ", "USB diagnostics (Code 43): ") + ex.Message.Trim()); }
+
+        // --- Unidades removíveis (DriveType = 2) ---
+        try
+        {
+            var remDrives = new List<RawRemovableDrive>();
+            string? remErr = null;
+            var remRows = Wmi.Query("SELECT DeviceID, VolumeName, Description, Size, MediaLoaded FROM Win32_LogicalDisk WHERE DriveType = 2", onError: e => remErr = e);
+            try
+            {
+                foreach (var o in remRows)
+                {
+                    var id = o.S("DeviceID") ?? "";
+                    var model = o.S("VolumeName");
+                    if (string.IsNullOrWhiteSpace(model)) model = o.S("Description");
+                    remDrives.Add(new RawRemovableDrive(id, model, o.L("Size"), o.B("MediaLoaded"), false, null));
+                }
+            }
+            finally { Wmi.DisposeAll(remRows); }
+            if (remErr != null) res.Note("Win32_LogicalDisk (DriveType=2): " + remErr);
+            UsbDiagnostics.AnalyzeRemovableDrives(remDrives, res);
+        }
+        catch (Exception ex) { res.Note(Loc.T("Unidades removíveis: ", "Removable drives: ") + ex.Message.Trim()); }
     }
 
     /// <summary>Converte o valor WMI (inteiro) em caractere de letra de unidade; devolve \0 se a conversão falhar.</summary>

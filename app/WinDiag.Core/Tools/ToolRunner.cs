@@ -12,7 +12,19 @@ namespace WinDiag.Core.Tools;
 /// <param name="ToolId">Id da ferramenta.</param>
 /// <param name="Ok">true se terminou sem erro.</param>
 /// <param name="Summary">Resumo curto do resultado ou do erro.</param>
-public sealed record ToolHistoryEntry(DateTime When, string ToolId, bool Ok, string Summary);
+/// <param name="Commands">Lista de comandos da ferramenta (opcional).</param>
+/// <param name="RebootPending">true se é necessário reiniciar o PC para concluir.</param>
+/// <param name="VerifyHint">Dica curta de verificação pós-execução (opcional).</param>
+/// <param name="IrreversibleNote">Nota sobre efeito irreversível quando aplicável (opcional).</param>
+public sealed record ToolHistoryEntry(
+    DateTime When,
+    string ToolId,
+    bool Ok,
+    string Summary,
+    IReadOnlyList<string>? Commands = null,
+    bool RebootPending = false,
+    string? VerifyHint = null,
+    string? IrreversibleNote = null);
 
 /// <summary>
 /// Executa as ferramentas do <see cref="ToolCatalog"/>. Em simulação (<c>dryRun</c>) nada é executado: só as mensagens do que seria feito.
@@ -96,6 +108,35 @@ public sealed partial class ToolRunner
         }
         return list;
     }
+
+    /// <summary>Dica curta de verificação pós-execução para ferramentas de reparo comuns; null se não houver.</summary>
+    /// <param name="toolId">Id da ferramenta.</param>
+    public static string? VerifyHintFor(string toolId) => string.IsNullOrWhiteSpace(toolId) ? null : toolId.ToUpperInvariant() switch
+    {
+        "PRINT_UNSTICK" => Loc.T("Envie uma página de teste ou reenvie o documento para confirmar que a fila foi destravada.", "Send a test page or resend the document to confirm the queue is clear."),
+        "SPOOLER_RESTART" => Loc.T("Confira se a impressora responde e se o trabalho pendente retomou a impressão.", "Check whether the printer responds and whether the pending job resumed."),
+        "PRINT_TEST_PAGE" => Loc.T("Confirme se a página de teste saiu corretamente na impressora padrão.", "Confirm the test page printed properly on the default printer."),
+        "SYS_SFC" => Loc.T("Leia o resultado do SFC; se restarem arquivos sem reparo, rode o DISM e depois o SFC novamente.", "Read the SFC result; if files remain unrepaired, run DISM and then SFC again."),
+        "SYS_DISM" => Loc.T("Após concluir (e reiniciar, se solicitado), execute o SFC para validar os arquivos do sistema.", "After completion (and restart, if requested), run SFC to validate system files."),
+        "SYS_CHKDSK" => Loc.T("Revise o resultado acima; se houver erros, faça backup antes de executar reparo offline.", "Review the result above; if errors were found, back up before running offline repair."),
+        "NET_DNS_FLUSH" => Loc.T("Tente abrir o site novamente ou rode o teste de conexão para confirmar o DNS.", "Try opening the site again or run the connection test to confirm DNS."),
+        "NET_IP_RENEW" => Loc.T("Confirme se a conexão voltou e rode o teste de rede se ainda houver instabilidade.", "Confirm connectivity returned and run the network test if instability persists."),
+        "NET_STACK_RESET" => Loc.T("Reinicie o PC para concluir e reconfira IP fixo, VPN ou firewall se usados.", "Restart the PC to finish and recheck static IP, VPN, or firewall settings if used."),
+        "WU_RESET" => Loc.T("Abra o Windows Update e verifique atualizações para confirmar o funcionamento.", "Open Windows Update and check for updates to confirm it works."),
+        "DISK_CLEANUP" => Loc.T("Confirme o espaço livre recuperado na unidade do sistema.", "Confirm the reclaimed free space on the system drive."),
+        "SHADER_CACHE_CLEAR" => Loc.T("Abra o jogo novamente; pequenos engasgos iniciais são normais enquanto o cache é recriado.", "Open the game again; brief initial stutters are normal while the cache rebuilds."),
+        "TIME_SYNC" => Loc.T("Confira se a data e a hora do sistema estão corretas.", "Check that the system date and time are accurate."),
+        "EXPLORER_RESTART" => Loc.T("Confirme se a barra de tarefas e o menu Iniciar respondem normalmente.", "Confirm the taskbar and Start menu respond normally."),
+        "RESTORE_POINT" => Loc.T("Confirme o ponto criado em Proteção do Sistema > Restauração do Sistema.", "Confirm the created point under System Protection > System Restore."),
+        _ => null,
+    };
+
+    /// <summary>Nota sobre ação irreversível quando aplicável; null caso contrário.</summary>
+    /// <param name="toolId">Id da ferramenta.</param>
+    public static string? IrreversibleNoteFor(string toolId) =>
+        string.Equals(toolId, "PRINT_UNSTICK", StringComparison.OrdinalIgnoreCase)
+            ? Loc.T("A fila de impressão apagada não pode ser recuperada pelo histórico.", "A cleared print queue cannot be recovered from history.")
+            : null;
 
     /// <summary>Nota exibida nas opções por usuário quando o WinDiag foi elevado com outra conta.</summary>
     public static string OtherUserNote => Loc.T("indisponível: o WinDiag foi aberto com outra conta de administrador; esta opção é por usuário", "unavailable: WinDiag was opened with another administrator account; this option is per user");
@@ -193,7 +234,17 @@ public sealed partial class ToolRunner
                 {
                     string summary = job.R.Ok ? (job.R.Messages.LastOrDefault() ?? Loc.T("Concluída", "Done")) : (job.R.Error ?? Loc.T("Falhou", "Failed"));
                     Store.Log($"{tool.Id}: {(job.R.Ok ? "concluída" : "FALHA")} - {summary}");
-                    AppendHistory(new ToolHistoryEntry(DateTime.Now, tool.Id, job.R.Ok, summary.Length > 300 ? summary[..300] : summary));
+                    var commands = tool.Commands.Count > 0 ? tool.Commands : null;
+                    bool rebootPending = job.R.RebootNeeded || (job.R.Ok && tool.NeedsRestart);
+                    AppendHistory(new ToolHistoryEntry(
+                        DateTime.Now,
+                        tool.Id,
+                        job.R.Ok,
+                        summary.Length > 300 ? summary[..300] : summary,
+                        commands,
+                        rebootPending,
+                        VerifyHintFor(tool.Id),
+                        IrreversibleNoteFor(tool.Id)));
                 }
             }
             return job.R;
