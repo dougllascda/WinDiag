@@ -266,7 +266,8 @@ public sealed class BusinessExportWindow : Window
         _kindPillText.Text = isSession
             ? Loc.T("Sessão de Trabalho", "Work session")
             : Loc.T("Leitura pontual", "Point in time");
-        _kindPill.SetResourceReference(Border.BackgroundProperty, isSession ? "OkBrush" : "AccentBrush");
+        _kindPill.SetResourceReference(Border.BackgroundProperty, isSession ? "OkSoftBrush" : "SelectedBrush");
+        _kindPillText.SetResourceReference(TextBlock.ForegroundProperty, isSession ? "OkBrush" : "AccentBrush");
 
         if (reading.IsPartial)
         {

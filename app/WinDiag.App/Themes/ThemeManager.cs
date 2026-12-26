@@ -50,23 +50,23 @@ public static class ThemeManager
     /// <summary>Cores do tema escuro, na mesma ordem de <see cref="Keys"/>; "#AARRGGBB" quando há transparência.</summary>
     private static readonly string[] DarkColors =
     {
-        "#0C0C0E", "#09090B", "#131317", "#1A1A20", "#25252D", "#F4F4F5", "#8E8E9A",
-        "#3B82F6", "#22C55E", "#38BDF8", "#F59E0B", "#EF4444", "#202028",
-        "#60A5FA", "#FFFFFF", "#F4F4F5", "#23232B", "#0F0F13",
+        "#0C0C0E", "#09090B", "#131317", "#1A1A20", "#25252D", "#F4F4F5", "#A1A1AA",
+        "#3B82F6", "#34D399", "#38BDF8", "#FBBF24", "#F87171", "#202028",
+        "#60A5FA", "#09090B", "#09090B", "#23232B", "#0F0F13",
         "#343440", "#1D273B", "#101014", "#32323C", "#2E2E38",
         "#F4F4F5", "#CC09090B",
-        "#2022C55E", "#2038BDF8", "#24F59E0B", "#24EF4444"
+        "#1F34D399", "#1F38BDF8", "#24FBBF24", "#24F87171"
     };
 
     /// <summary>Cores do tema claro, na mesma ordem de <see cref="Keys"/>.</summary>
     private static readonly string[] LightColors =
     {
-        "#FAFAFB", "#F3F3F5", "#FFFFFF", "#F4F4F6", "#E4E4E7", "#09090B", "#71717A",
-        "#1D4ED8", "#15803D", "#0369A1", "#B45309", "#B91C1C", "#ECECEF",
-        "#1E40AF", "#FFFFFF", "#09090B", "#E4E4E7", "#FFFFFF",
+        "#FAFAFB", "#F3F3F5", "#FFFFFF", "#F4F4F6", "#E4E4E7", "#09090B", "#52525B",
+        "#1D4ED8", "#15803D", "#0369A1", "#9A3412", "#B91C1C", "#ECECEF",
+        "#1E40AF", "#FFFFFF", "#FFFFFF", "#E4E4E7", "#FFFFFF",
         "#D4D4D8", "#E6EEFD", "#F9F9FB", "#C8C8D0", "#D4D4D8",
         "#FFFFFF", "#CCFAFAFB",
-        "#1815803D", "#180369A1", "#1EB45309", "#18B91C1C"
+        "#1815803D", "#180369A1", "#189A3412", "#18B91C1C"
     };
 
     /// <summary>Pincéis vivos por chave. Ficam mutáveis (nunca congelados) para que a troca de tema altere só a cor e todos os controles atualizem ao vivo.</summary>
@@ -243,6 +243,15 @@ public static class ThemeManager
 
     /// <summary>Converte "#RRGGBB" ou "#AARRGGBB" em <see cref="Color"/>.</summary>
     private static Color Parse(string hex) => (Color)ColorConverter.ConvertFromString(hex);
+
+    /// <summary>Retorna o mapa chave-cor hexadecimal da paleta escura ou clara.</summary>
+    public static IReadOnlyDictionary<string, string> GetPaletteHex(bool dark)
+    {
+        var colors = dark ? DarkColors : LightColors;
+        var map = new Dictionary<string, string>(Keys.Length, StringComparer.Ordinal);
+        for (int i = 0; i < Keys.Length; i++) map[Keys[i]] = colors[i];
+        return map;
+    }
 
     // ---------- Preferência ----------
 

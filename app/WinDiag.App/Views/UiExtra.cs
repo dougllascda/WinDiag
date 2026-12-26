@@ -22,19 +22,37 @@ internal static class UiExtra
         return t;
     }
 
-    /// <summary>Selo arredondado com texto de bom contraste nos dois temas.</summary>
+    /// <summary>Selo suave arredondado com borda sutil e bom contraste nos dois temas.</summary>
     public static Border Pill(string text, string brushKey)
     {
+        var bgKey = brushKey switch
+        {
+            "OkBrush" => "OkSoftBrush",
+            "InfoBrush" => "InfoSoftBrush",
+            "WarnBrush" => "WarnSoftBrush",
+            "BadBrush" => "BadSoftBrush",
+            "AccentBrush" => "SelectedBrush",
+            _ => "PanelAltBrush"
+        };
+        var fgKey = brushKey == "MutedBrush" ? "MutedBrush" : brushKey;
+        var label = new TextBlock
+        {
+            Text = text,
+            FontSize = 11.5,
+            FontWeight = FontWeights.SemiBold
+        };
+        label.SetResourceReference(TextBlock.ForegroundProperty, fgKey);
         var b = new Border
         {
-            CornerRadius = new CornerRadius(4),
-            Padding = new Thickness(7, 1, 7, 1),
+            CornerRadius = new CornerRadius(5),
+            Padding = new Thickness(8, 2, 8, 2),
             Margin = new Thickness(0, 0, 8, 0),
+            BorderThickness = new Thickness(1),
             VerticalAlignment = VerticalAlignment.Center,
-            Child = new TextBlock { Text = text, FontSize = 11, FontWeight = FontWeights.Bold }
+            Child = label
         };
-        b.SetResourceReference(Border.BackgroundProperty, brushKey);
-        ((TextBlock)b.Child).SetResourceReference(TextBlock.ForegroundProperty, "BadgeTextBrush");
+        b.SetResourceReference(Border.BackgroundProperty, bgKey);
+        b.SetResourceReference(Border.BorderBrushProperty, "LineBrush");
         return b;
     }
 

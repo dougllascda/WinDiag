@@ -111,9 +111,21 @@ More details in [docs/SIGNING.md](docs/SIGNING.md).
 - **Updates:** Settings > Updates sets how often WinDiag checks (On app start, Daily, Weekly, Monthly, Manually). When a version is newer, a banner offers Update now, What's new, Skip this version and Later. "Update now" asks for confirmation, downloads the file for your install type, verifies its SHA-256, closes the app, installs and reopens it.
 - **Tools:** one-click maintenance (see [Tools](#tools)), plus **Audit and safe cleanup**. Each tool shows the exact commands, asks for confirmation and keeps a history.
 - **Game session:** lists heavy background apps and closes only the ones you select.
-- **Capture & Before/After:** in Gaming, samples CPU, GPU, DPC, disk, paging and RAM every second while you play, identifies the game process by 3D GPU load and summarizes with percentiles (P50/P95/P99). In Work, runs a 5/10 min slowdown capture with **Slowed down now** / **-5 s** markers and ±15 s analysis windows, saves local session history in `%LocalAppData%\WinDiag\sessions\`, and compares Before/After sessions.
-- **Settings:** theme (Automatic, Light, Dark), Simple/Detailed mode, language, your power supply, sensor status, data folders and licenses.
+- **Capture & Before/After:** in Gaming, samples CPU, GPU, DPC, disk, paging and RAM every second while you play, identifies the game process by 3D GPU load and summarizes with percentiles (P50/P95/P99). In Work, runs a 5/10 min slowdown capture with **Slowed down now** / **-5 s** markers and ±15 s analysis windows, saves local session history in `%LocalAppData%\WinDiag\sessions\` (configurable retention: 10 / 30 / 60 / 100 sessions), and compares Before/After sessions.
+- **Settings:** neutral Light/Dark theme (**Carbon & Alabaster**, Automatic / Light / Dark, WCAG 2.1 contrast-checked), Simple/Detailed mode, language, configurable session retention, your power supply, sensor status, data folders and licenses.
 - **Export report:** a single HTML (self-contained, light/dark, print-ready) or TXT file with user name and serial numbers masked, or **Export report > Business summary JSON (*.json)** — a strict allowlist `net8.0` contract export with a preview modal and zero personal or raw data, compatible with WinDiag Business.
+
+## WinDiag Free vs WinDiag Business
+
+| Capability | WinDiag Free (this repository) | WinDiag Business (commercial edition) |
+|---|---|---|
+| Scope | Single PC, interactive desktop app | Multi-unit / fleet management |
+| Operation | 100% offline, zero telemetry | Central dashboard with scheduled HTTPS ingestion |
+| Collector & security | Runs locally on demand | Least-privilege agent with DPAPI credentials and TLS |
+| Monitoring & governance | Local reports, configurable session retention, persistence audit | Alert engine, RBAC, audit trail |
+| Reporting | HTML / TXT / allowlist JSON (`B01`) | Fleet PDF and Excel reports |
+
+WinDiag Business is a separate commercial edition; this repository remains the standalone Free desktop application with no telemetry or cloud dependency.
 
 ## Tools
 

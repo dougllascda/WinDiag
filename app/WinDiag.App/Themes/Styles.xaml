@@ -25,7 +25,7 @@
     <!-- Texto -->
     <Style x:Key="MutedText" TargetType="TextBlock">
         <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="12.5" />
         <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
 
@@ -208,17 +208,20 @@
         <Setter Property="Width" Value="36" />
         <Setter Property="Height" Value="32" />
         <Setter Property="Padding" Value="0" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="6">
+                    <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="1" CornerRadius="6">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBrush}" />
+                            <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource LineBrush}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="bd" Property="Background" Value="{DynamicResource LineBrush}" />
@@ -443,6 +446,7 @@
 
     <Style TargetType="TabItem">
         <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+        <Setter Property="FontWeight" Value="Normal" />
         <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRect}" />
         <Setter Property="Template">
             <Setter.Value>
@@ -451,7 +455,7 @@
                         <Grid>
                             <Border x:Name="bar" Width="2.5" CornerRadius="2" HorizontalAlignment="Left" Margin="-10,-4,0,-4"
                                     Background="{DynamicResource AccentBrush}" Visibility="Collapsed" />
-                            <ContentPresenter ContentSource="Header" />
+                            <ContentPresenter ContentSource="Header" VerticalAlignment="Center" />
                         </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
@@ -495,7 +499,7 @@
         <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
         <Setter Property="BorderThickness" Value="0,0,0,1" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="12.5" />
         <Setter Property="Padding" Value="10,7" />
         <Setter Property="FontWeight" Value="SemiBold" />
     </Style>

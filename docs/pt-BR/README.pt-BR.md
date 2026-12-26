@@ -111,9 +111,21 @@ Mais detalhes em [docs/SIGNING.md](../SIGNING.md) (em inglês).
 - **Atualizações:** Configurações > Atualizações define a frequência da verificação (Ao abrir o app, Diariamente, Semanalmente, Mensalmente, Manualmente). Havendo versão nova, uma faixa oferece Atualizar agora, Novidades, Pular esta versão e Depois. "Atualizar agora" pede confirmação, baixa o arquivo do seu tipo de instalação, confere o SHA-256, fecha o app, instala e reabre.
 - **Ferramentas:** manutenção de um clique (veja [Ferramentas](#ferramentas)), além de **Auditoria e limpeza segura**. Cada ferramenta mostra os comandos exatos, pede confirmação e mantém um histórico.
 - **Sessão de jogo:** lista os apps pesados em segundo plano e fecha só os que você marcar.
-- **Captura e Antes/Depois:** em Jogos, mede CPU, GPU, DPC, disco, paginação e RAM a cada segundo enquanto você joga, identifica o processo do jogo pela carga 3D da GPU e resume com percentis (P50/P95/P99). Em Trabalho, executa captura de lentidão de 5/10 min com marcações **Travou agora** / **-5 s** e janelas de análise de ±15 s, salva o histórico local em `%LocalAppData%\WinDiag\sessions\` e compara sessões Antes/Depois.
-- **Configurações:** tema (Automático, Claro, Escuro), modo Simples/Detalhado, idioma, sua fonte, status dos sensores, pastas de dados e licenças.
+- **Captura e Antes/Depois:** em Jogos, mede CPU, GPU, DPC, disco, paginação e RAM a cada segundo enquanto você joga, identifica o processo do jogo pela carga 3D da GPU e resume com percentis (P50/P95/P99). Em Trabalho, executa captura de lentidão de 5/10 min com marcações **Travou agora** / **-5 s** e janelas de análise de ±15 s, salva o histórico local em `%LocalAppData%\WinDiag\sessions\` (retenção configurável: 10 / 30 / 60 / 100 sessões) e compara sessões Antes/Depois.
+- **Configurações:** tema neutro Claro/Escuro (**Carbon & Alabaster**, Automático / Claro / Escuro, com contraste verificado WCAG 2.1), modo Simples/Detalhado, idioma, retenção configurável de sessões, sua fonte, status dos sensores, pastas de dados e licenças.
 - **Exportar relatório:** um único arquivo HTML (autocontido, claro/escuro, pronto para impressão) ou TXT com nome de usuário e números de série mascarados, ou **Exportar relatório > Resumo empresarial JSON (*.json)** — exportação por contrato `net8.0` com allowlist estrita, janela de prévia e zero dados pessoais ou brutos, compatível com o WinDiag Business.
+
+## WinDiag Free vs WinDiag Business
+
+| Recurso | WinDiag Free (este repositório) | WinDiag Business (edição comercial) |
+|---|---|---|
+| Escopo | Um PC por vez, app desktop interativo | Gestão multiunidade / frota |
+| Operação | 100% offline, zero telemetria | Painel central com envio HTTPS agendado |
+| Coletor e segurança | Execução local sob demanda | Agente de privilégio mínimo com DPAPI e TLS |
+| Monitoramento e governança | Relatórios locais, retenção configurável de sessões, auditoria de persistência | Motor de alertas, RBAC, trilha de auditoria |
+| Relatórios | HTML / TXT / JSON por allowlist (`B01`) | Relatórios executivos em PDF e Excel |
+
+O WinDiag Business é uma edição comercial separada; este repositório permanece como o aplicativo desktop Free independente, sem telemetria nem dependência de nuvem.
 
 ## Ferramentas
 

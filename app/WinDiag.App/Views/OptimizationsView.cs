@@ -290,21 +290,9 @@ public sealed class OptimizationsView : UserControl
     private static Border RiskBadge(FixDefinition fix)
     {
         var key = fix.Risk switch { FixRisk.Alto => "BadBrush", FixRisk.Medio => "WarnBrush", _ => "OkBrush" };
-        return new Border
-        {
-            Background = Ui.Res(key),
-            CornerRadius = new CornerRadius(4),
-            Padding = new Thickness(7, 1, 7, 1),
-            Margin = new Thickness(10, 0, 0, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = new TextBlock
-            {
-                Text = Loc.T("Risco ", "Risk ") + fix.RiskLabel.ToLower(PtBr),
-                Foreground = Ui.Res("BadgeTextBrush"),
-                FontSize = 11,
-                FontWeight = FontWeights.Bold,
-            },
-        };
+        var pill = UiExtra.Pill(Loc.T("Risco ", "Risk ") + fix.RiskLabel.ToLower(PtBr), key);
+        pill.Margin = new Thickness(10, 0, 0, 0);
+        return pill;
     }
 
     /// <summary>Cartão que abre a janela de apps na inicialização.</summary>
