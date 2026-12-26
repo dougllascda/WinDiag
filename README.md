@@ -50,7 +50,7 @@ WinDiag opens already reading everything, with no "detect" button: processor, mo
 Pick how you use the PC and the analysis follows:
 
 - **Gaming:** the summary ranks the likely gaming bottlenecks by impact, with a game session mode and a capture of what happens while you play.
-- **Work:** printers and the print queue, factory-installed programs, laptop battery, Windows Update and boot time.
+- **Work:** printers and the print queue, factory-installed programs, laptop battery, Windows Update, boot time, 5/10 min slowdown capture with markers, and stability diagnostics.
 
 When something needs fixing, the **Tools** tab does it in one click (a stuck print queue, a network that will not connect, a full disk, damaged system files), always showing the exact commands first.
 
@@ -63,7 +63,10 @@ When something needs fixing, the **Tools** tab does it in one click (a stuck pri
 - One-click tools: printing, network, cleanup and system repair, with the exact commands shown before you confirm.
 - HWiNFO-style sensors tab (current, min, max, average) with temperature, fan, VRM and disk alerts.
 - Power supply estimate with a warning if the PSU you declare looks undersized.
-- Usage profile **Gaming | Work**: the Work profile covers printers, factory-installed programs (with a recommendation and removal through the official uninstaller), laptop battery and power, Windows Update and boot time; the game tabs are hidden in the Work profile.
+- Usage profile **Gaming | Work**: the Work profile covers printers, factory-installed programs (with a recommendation and removal through the official uninstaller), laptop battery and power, Windows Update, boot time, and 5/10 min slowdown capture with markers and Before/After comparison; the game tabs are hidden in the Work profile.
+- Read-only persistence audit and 3-level guarded cleanup under **Tools** (startup, scheduled tasks, third-party/orphan/old-version services, hidden processes with offline Authenticode, WMI subscriptions and redundant apps) with Simple/Detailed preview.
+- Stability and hardware diagnostics: boot-cycle BSOD/crash timeline (`0x000001CA` decoding, safe dump folder shortcut without reading dump contents), S.M.A.R.T. reallocation history series, USB Code 43 / 0-byte drive diagnostics (no format suggestions), RAM upgrade guidance, and action plan confidence/risk indicators.
+- Business summary JSON (B01): strict allowlist `net8.0` contract export with preview modal and zero personal or raw data, compatible with WinDiag Business.
 - Simple mode (plain language) and Detailed mode; interface and reports in English and Brazilian Portuguese.
 - Self-update with SHA-256 verification, on a schedule you choose (including Manually).
 - No telemetry, no third-party code downloaded or run, and no runtime-generated code. Internet use is limited to the update check (official repository only) and to the network tools and DISM when you run them.
@@ -103,13 +106,14 @@ More details in [docs/SIGNING.md](docs/SIGNING.md).
 - **CPU, Motherboard, Memory, Graphics, Monitors, Storage, System and security:** inventory with live readings (per-thread clock, load, RAM, temperature, power, GPU clocks and PCIe link).
 - **Sensors:** current, min, max and average values. Reads from HWiNFO (with Shared Memory Support enabled) and from the bundled LibreHardwareMonitor library.
 - **Optimizations:** one switch per item. Turning it on takes a snapshot first; turning it off restores only that item. Items already set outside WinDiag (for example by AtlasOS) are shown as locked. A snapshot history can restore a whole snapshot.
-- **Usage profile (Gaming | Work):** Gaming keeps the game-focused analysis, Game session and Capture. Work shows printers, factory-installed programs (recommendation and removal through each program's official uninstaller), laptop battery and power, Windows Update and boot time, and hides the game tabs.
+- **Usage profile (Gaming | Work):** Gaming keeps the game-focused analysis, Game session and Capture. Work shows printers, factory-installed programs (recommendation and removal through each program's official uninstaller), laptop battery and power, Windows Update and boot time, adds slowdown investigation capture, and hides the game tabs.
+- **Action plan & stability:** prioritized steps with confidence and risk indicators. Includes a boot-cycle BSOD/crash timeline (`0x000001CA` decoding and a safe dump folder shortcut without reading dump contents), S.M.A.R.T. reallocation history series, USB Code 43 / 0-byte drive diagnostics (without format suggestions), and RAM upgrade guidance.
 - **Updates:** Settings > Updates sets how often WinDiag checks (On app start, Daily, Weekly, Monthly, Manually). When a version is newer, a banner offers Update now, What's new, Skip this version and Later. "Update now" asks for confirmation, downloads the file for your install type, verifies its SHA-256, closes the app, installs and reopens it.
-- **Tools:** one-click maintenance (see [Tools](#tools)). Each tool shows the exact commands, asks for confirmation and keeps a history.
+- **Tools:** one-click maintenance (see [Tools](#tools)), plus **Audit and safe cleanup**. Each tool shows the exact commands, asks for confirmation and keeps a history.
 - **Game session:** lists heavy background apps and closes only the ones you select.
-- **Capture:** samples CPU, GPU, DPC, disk, paging and RAM every second while you play, identifies the game process by 3D GPU load and summarizes with percentiles (P50/P95/P99).
+- **Capture & Before/After:** in Gaming, samples CPU, GPU, DPC, disk, paging and RAM every second while you play, identifies the game process by 3D GPU load and summarizes with percentiles (P50/P95/P99). In Work, runs a 5/10 min slowdown capture with **Slowed down now** / **-5 s** markers and ±15 s analysis windows, saves local session history in `%LocalAppData%\WinDiag\sessions\`, and compares Before/After sessions.
 - **Settings:** theme (Automatic, Light, Dark), Simple/Detailed mode, language, your power supply, sensor status, data folders and licenses.
-- **Export report:** a single HTML (self-contained, light/dark, print-ready) or TXT file, with user name and serial numbers masked.
+- **Export report:** a single HTML (self-contained, light/dark, print-ready) or TXT file with user name and serial numbers masked, or **Export report > Business summary JSON (*.json)** — a strict allowlist `net8.0` contract export with a preview modal and zero personal or raw data, compatible with WinDiag Business.
 
 ## Tools
 
@@ -130,6 +134,8 @@ The Tools tab is available in both profiles. Commands are fixed in the code: Win
 | Repair | Restore point | Creates a restore point | Yes | No |
 | Reports | Battery report | `powercfg /batteryreport`, opened in the browser | No | No |
 | Shortcuts | Device Manager, printers, apps, Windows Update, Disk Management, Reliability Monitor | Open the matching Windows tool | No | No |
+
+The Tools tab also includes **Audit and safe cleanup**: a read-only persistence audit (startup entries, scheduled tasks, third-party/orphan/old-version services, hidden processes checked with offline Authenticode, WMI subscriptions and redundant apps) paired with 3-level guarded cleanup and a mandatory Simple/Detailed preview — level 1 saves a reversible snapshot, level 2 exports `.reg`/`.xml` backups before removing orphan services or tasks, and level 3 delegates apps to their official interactive uninstaller.
 
 Tools are not reversible, except through a restore point, which WinDiag offers before every tool whose risk is not low (unstick printing, reset network stack, DISM, reset Windows Update). Details: [docs/modules/tools.md](docs/modules/tools.md).
 
@@ -216,7 +222,7 @@ pwsh -File tools\publish.ps1 -Scan   # builds dist\ and, if Kaspersky is install
 
 - `app\WinDiag.Core`: collectors, rules, the optimization engine and the report.
 - `app\WinDiag.App`: WPF interface.
-- `app\WinDiag.Cli`: headless test tool (`--dump`, `--live`, `--fixes`, `--dry-enable`, `--dry-disable`, `--tools`, `--dry-tool`, `--check-update`, `--download-update`).
+- `app\WinDiag.Cli`: headless test tool (`--dump`, `--live`, `--replay-session`, `--fixes`, `--dry-enable`, `--dry-disable`, `--tools`, `--dry-tool`, `--audit`, `--dry-cleanup`, `--business-json`, `--validate-business-json`, `--check-update`, `--download-update`).
 - `app\WinDiag.Tests`: xUnit tests.
 - `docs\ARCHITECTURE.md`: architecture overview.
 

@@ -50,7 +50,7 @@ O WinDiag abre já lendo tudo, sem botão "detectar": processador, placa-mãe, m
 Escolha como você usa o PC e a análise acompanha:
 
 - **Jogos:** o Resumo ordena os gargalos prováveis para jogos pelo impacto, com um modo de sessão de jogo e uma captura do que acontece enquanto você joga.
-- **Trabalho:** impressoras e fila de impressão, programas de fábrica, bateria de notebook, Windows Update e tempo de inicialização.
+- **Trabalho:** impressoras e fila de impressão, programas de fábrica, bateria de notebook, Windows Update, tempo de inicialização, captura de lentidão de 5/10 min com marcações e diagnóstico de estabilidade.
 
 Quando algo precisa de conserto, a aba **Ferramentas** resolve em um clique (fila de impressão travada, rede que não conecta, disco cheio, arquivos de sistema danificados), sempre mostrando antes os comandos exatos.
 
@@ -63,7 +63,10 @@ Quando algo precisa de conserto, a aba **Ferramentas** resolve em um clique (fil
 - Ferramentas de um clique: impressão, rede, limpeza e reparo do sistema, com os comandos exatos mostrados antes de você confirmar.
 - Aba Sensores no estilo HWiNFO (atual, mín., máx., média), com alertas de temperatura, ventoinha, VRM e disco.
 - Estimativa de fonte, com aviso se a fonte informada por você parecer fraca.
-- Perfil de uso **Jogos | Trabalho**: o perfil Trabalho cobre impressoras, programas de fábrica (com recomendação e desinstalação pelo desinstalador oficial), bateria e energia de notebook, Windows Update e tempo de inicialização; as abas de jogo ficam ocultas no perfil Trabalho.
+- Perfil de uso **Jogos | Trabalho**: o perfil Trabalho cobre impressoras, programas de fábrica (com recomendação e desinstalação pelo desinstalador oficial), bateria e energia de notebook, Windows Update, tempo de inicialização e captura de lentidão de 5/10 min com marcações e comparação Antes/Depois; as abas de jogo ficam ocultas no perfil Trabalho.
+- Auditoria de persistência somente leitura e limpeza segura em 3 níveis na aba **Ferramentas** (inicialização, tarefas agendadas, serviços de terceiros/órfãos/versões antigas, processos ocultos com Authenticode offline, assinaturas WMI e apps redundantes), com prévia Simples/Detalhada.
+- Diagnósticos de estabilidade e hardware: linha do tempo de BSOD/travamentos por ciclo de inicialização (decodificação de `0x000001CA`, atalho seguro para a pasta de dumps sem ler o conteúdo), série histórica de realocação S.M.A.R.T., diagnóstico de USB Código 43 / disco de 0 bytes (sem sugerir formatação), orientação de upgrade de RAM e indicadores de confiança/risco no plano de ação.
+- Resumo empresarial JSON (B01): exportação por contrato `net8.0` com allowlist estrita, janela de prévia e zero dados pessoais ou brutos, compatível com o WinDiag Business.
 - Modo Simples (linguagem comum) e Detalhado; interface e relatórios em português do Brasil e inglês.
 - Atualização do próprio app com verificação SHA-256, na frequência que você escolher (inclusive Manualmente).
 - Sem telemetria, sem baixar nem executar código de terceiros e sem código gerado em runtime. O uso da internet se limita à verificação de atualizações (só o repositório oficial) e às ferramentas de rede e ao DISM quando você as executa.
@@ -103,13 +106,14 @@ Mais detalhes em [docs/SIGNING.md](../SIGNING.md) (em inglês).
 - **CPU, Placa-mãe, Memória, Placa de vídeo, Monitores, Armazenamento, Sistema e segurança:** inventário com leituras ao vivo (clock por thread, carga, RAM, temperatura, potência, clocks e PCIe da GPU).
 - **Sensores:** valores atual, mín., máx. e média. Lê do HWiNFO (com "Shared Memory Support" ativado) e da biblioteca LibreHardwareMonitor embutida.
 - **Otimizações:** um interruptor por item. Ligar salva um snapshot antes; desligar restaura só aquele item. Itens já ajustados fora do WinDiag (ex.: AtlasOS) aparecem travados. O histórico de snapshots permite restaurar um snapshot inteiro.
-- **Perfil de uso (Jogos | Trabalho):** Jogos mantém a análise voltada a jogos, a Sessão de jogo e a Captura. Trabalho mostra impressoras, programas de fábrica (recomendação e remoção pelo desinstalador oficial de cada programa), bateria e energia de notebook, Windows Update e tempo de inicialização, e oculta as abas de jogo.
+- **Perfil de uso (Jogos | Trabalho):** Jogos mantém a análise voltada a jogos, a Sessão de jogo e a Captura. Trabalho mostra impressoras, programas de fábrica (recomendação e remoção pelo desinstalador oficial de cada programa), bateria e energia de notebook, Windows Update e tempo de inicialização, adiciona a captura de lentidão e oculta as abas de jogo.
+- **Plano de ação e estabilidade:** passos priorizados com indicadores de confiança e risco. Inclui linha do tempo de BSOD/travamentos por ciclo de inicialização (decodificação de `0x000001CA` e atalho seguro para a pasta de dumps sem ler o conteúdo), série histórica de realocação S.M.A.R.T., diagnóstico de USB Código 43 / disco de 0 bytes (sem sugerir formatação) e orientação de upgrade de RAM.
 - **Atualizações:** Configurações > Atualizações define a frequência da verificação (Ao abrir o app, Diariamente, Semanalmente, Mensalmente, Manualmente). Havendo versão nova, uma faixa oferece Atualizar agora, Novidades, Pular esta versão e Depois. "Atualizar agora" pede confirmação, baixa o arquivo do seu tipo de instalação, confere o SHA-256, fecha o app, instala e reabre.
-- **Ferramentas:** manutenção de um clique (veja [Ferramentas](#ferramentas)). Cada ferramenta mostra os comandos exatos, pede confirmação e mantém um histórico.
+- **Ferramentas:** manutenção de um clique (veja [Ferramentas](#ferramentas)), além de **Auditoria e limpeza segura**. Cada ferramenta mostra os comandos exatos, pede confirmação e mantém um histórico.
 - **Sessão de jogo:** lista os apps pesados em segundo plano e fecha só os que você marcar.
-- **Captura:** mede CPU, GPU, DPC, disco, paginação e RAM a cada segundo enquanto você joga, identifica o processo do jogo pela carga 3D da GPU e resume com percentis (P50/P95/P99).
+- **Captura e Antes/Depois:** em Jogos, mede CPU, GPU, DPC, disco, paginação e RAM a cada segundo enquanto você joga, identifica o processo do jogo pela carga 3D da GPU e resume com percentis (P50/P95/P99). Em Trabalho, executa captura de lentidão de 5/10 min com marcações **Travou agora** / **-5 s** e janelas de análise de ±15 s, salva o histórico local em `%LocalAppData%\WinDiag\sessions\` e compara sessões Antes/Depois.
 - **Configurações:** tema (Automático, Claro, Escuro), modo Simples/Detalhado, idioma, sua fonte, status dos sensores, pastas de dados e licenças.
-- **Exportar relatório:** um único arquivo HTML (autocontido, claro/escuro, pronto para impressão) ou TXT, com nome de usuário e números de série mascarados.
+- **Exportar relatório:** um único arquivo HTML (autocontido, claro/escuro, pronto para impressão) ou TXT com nome de usuário e números de série mascarados, ou **Exportar relatório > Resumo empresarial JSON (*.json)** — exportação por contrato `net8.0` com allowlist estrita, janela de prévia e zero dados pessoais ou brutos, compatível com o WinDiag Business.
 
 ## Ferramentas
 
@@ -130,6 +134,8 @@ A aba Ferramentas existe nos dois perfis. Os comandos são fixos no código: o W
 | Reparo | Ponto de restauração | Cria um ponto de restauração | Sim | Não |
 | Relatórios | Relatório de bateria | `powercfg /batteryreport`, aberto no navegador | Não | Não |
 | Atalhos | Gerenciador de Dispositivos, impressoras, aplicativos, Windows Update, Gerenciamento de Disco, Monitor de Confiabilidade | Abrem a ferramenta correspondente do Windows | Não | Não |
+
+A aba Ferramentas também inclui **Auditoria e limpeza segura**: auditoria de persistência somente leitura (entradas de inicialização, tarefas agendadas, serviços de terceiros/órfãos/versões antigas, processos ocultos verificados com Authenticode offline, assinaturas WMI e apps redundantes) combinada com limpeza protegida em 3 níveis e prévia Simples/Detalhada obrigatória — o nível 1 salva snapshot reversível, o nível 2 exporta backups `.reg`/`.xml` antes de remover serviços ou tarefas órfãos, e o nível 3 delega aplicativos ao desinstalador oficial interativo.
 
 As ferramentas não são reversíveis, exceto por ponto de restauração, que o WinDiag oferece antes de toda ferramenta de risco não baixo (destravar impressão, redefinir pilha de rede, DISM, redefinir Windows Update). Detalhes: [docs/modules/tools.md](../modules/tools.md) (em inglês).
 
@@ -216,7 +222,7 @@ pwsh -File tools\publish.ps1 -Scan   # gera dist\ e, se houver Kaspersky, faz um
 
 - `app\WinDiag.Core`: coletores, regras, motor de otimizações e relatório.
 - `app\WinDiag.App`: interface WPF.
-- `app\WinDiag.Cli`: ferramenta de teste sem interface (`--dump`, `--live`, `--fixes`, `--dry-enable`, `--dry-disable`, `--tools`, `--dry-tool`, `--check-update`, `--download-update`).
+- `app\WinDiag.Cli`: ferramenta de teste sem interface (`--dump`, `--live`, `--replay-session`, `--fixes`, `--dry-enable`, `--dry-disable`, `--tools`, `--dry-tool`, `--audit`, `--dry-cleanup`, `--business-json`, `--validate-business-json`, `--check-update`, `--download-update`).
 - `app\WinDiag.Tests`: testes xUnit.
 - [`docs\ARCHITECTURE.md`](../ARCHITECTURE.md): visão geral da arquitetura (em inglês).
 
