@@ -42,6 +42,8 @@ public sealed class StorageCollector : ICollector
         public int Bus;
         /// <summary>Versão do firmware informada pelo disco.</summary>
         public string Firmware = "";
+        /// <summary>Código bruto HealthStatus do WMI (0 saudável, 1 aviso, 2 não saudável); null se não lido.</summary>
+        public long? HealthCode;
         /// <summary>Estado de saúde informado pelo WMI (HealthStatus), em texto.</summary>
         public string Health = "";
         /// <summary>Número de série; nunca é gravado em claro no histórico (só o hash SHA-256) e é mascarado no relatório exportado.</summary>
@@ -61,7 +63,11 @@ public sealed class StorageCollector : ICollector
     {
         var res = new SectionResult { Key = Key, Title = Title };
         try { CollectCore(facts, res); }
-        catch (Exception ex) { res.Note(Loc.T("Armazenamento: leitura parcial (", "Storage: partial reading (") + ex.Message.Trim() + ")"); }
+        catch (Exception ex)
+        {
+            facts.AddPartialReason("storage_partial");
+            res.Note(Loc.T("Armazenamento: leitura parcial (", "Storage: partial reading (") + ex.Message.Trim() + ")");
+        }
         return res;
     }
 
@@ -79,9 +85,22 @@ public sealed class StorageCollector : ICollector
         0 => Loc.T("Saudável", "Healthy"), 1 => Loc.T("Aviso", "Warning"), 2 => Loc.T("Não saudável", "Unhealthy"), _ => Fmt.NA
     };
 
+    /// <summary>Tipo de mídia normalizado em formato neutro de idioma ("nvme", "ssd", "hdd" ou "unknown").</summary>
+    /// <param name="d">Disco físico consolidado.</param>
+    private static string NormalizeMediaType(Disk d) =>
+        d.Media == "SSD" ? (d.Bus == 17 ? "nvme" : "ssd") : d.IsHdd ? "hdd" : "unknown";
+
+    /// <summary>Estado de saúde normalizado em formato neutro de idioma ("healthy", "warning", "unhealthy" ou "unknown").</summary>
+    /// <param name="h">Código bruto HealthStatus do WMI.</param>
+    private static string NormalizeHealth(long? h) => h switch
+    {
+        0 => "healthy", 1 => "warning", 2 => "unhealthy", _ => "unknown"
+    };
+
     /// <summary>Fluxo principal: discos físicos, contadores de confiabilidade, S.M.A.R.T., partições, TRIM e Steam. Cada etapa é isolada em try/catch para que uma falha não apague as demais.</summary>
     private static void CollectCore(SystemFacts facts, SectionResult res)
     {
+        facts.Disks.Clear();
         // --- Discos e partições (equivalente WMI de Get-PhysicalDisk / Get-Partition) ---
         var disks = new List<Disk>();
         var letterDisk = new Dictionary<char, Disk>();
@@ -93,12 +112,13 @@ public sealed class StorageCollector : ICollector
                 var id = o.S("DeviceId") ?? "";
                 int.TryParse(id, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var num);
                 var media = (o.L("MediaType")) switch { 3 => "HDD", 4 => "SSD", 5 => "SCM", _ => "Unspecified" };
+                var healthCode = o.L("HealthStatus");
                 disks.Add(new Disk
                 {
                     Id = id, Number = num, Name = o.S("FriendlyName") ?? "", Media = media,
                     Spindle = (uint)Math.Clamp(o.L("SpindleSpeed") ?? 0, 0, uint.MaxValue),
                     Size = o.L("Size") ?? 0, Bus = (int)(o.L("BusType") ?? 0),
-                    Firmware = o.S("FirmwareVersion") ?? "", Health = HealthName(o.L("HealthStatus")),
+                    Firmware = o.S("FirmwareVersion") ?? "", HealthCode = healthCode, Health = HealthName(healthCode),
                     Serial = (o.S("SerialNumber") ?? "").Trim()
                 });
             }
@@ -193,9 +213,19 @@ public sealed class StorageCollector : ICollector
                         g.Add(Loc.T("Indicador de desgaste / vida (SSD)", "SSD wear / life indicator"), wearInfo.Summary);
                 }
 
+                var skey = Smart.IsReliableDiskSerial(d.Serial) ? Smart.SerialHash(d.Serial) : null;
+                var componentRef = skey is { Length: >= 12 } ? "disk-" + skey[..12] : "disk-" + d.Number;
+                if (skey is not { Length: >= 12 })
+                    facts.AddPartialReason("disk_identity_uncertain");
+                long? realloc = a != null && a.TryGetValue(5, out var a5) ? a5.Raw : null;
+                long? pend = a != null && a.TryGetValue(197, out var a197) ? a197.Raw : null;
+                long? unc = a != null && a.TryGetValue(198, out var a198) ? a198.Raw : null;
+                facts.Disks.Add(new DiskFact(d.Number, componentRef, NormalizeMediaType(d), NormalizeHealth(d.HealthCode), realloc, pend, unc, null));
+
                 var label = Loc.T($"Disco {d.Id} {d.Name}", $"Disk {d.Id} {d.Name}");
                 if (sm == null || a == null)
                 {
+                    facts.AddPartialReason("smart_unavailable");
                     res.Find(Severity.Info, Loc.T("S.M.A.R.T. não lido: ", "S.M.A.R.T. not read: ") + d.Name, Loc.T("Atributos brutos indisponíveis", "Raw attributes unavailable"),
                         Loc.T("Alguns discos/controladores não expõem os atributos pelo Windows. O \"Saudável\" do Windows sozinho não garante ausência de problemas.", "Some disks/controllers do not expose the attributes through Windows. Windows reporting \"Healthy\" alone does not guarantee the absence of problems."),
                         Loc.T("Confira com CrystalDiskInfo.", "Check with CrystalDiskInfo."), id: "storage.smart_unread." + d.Id,
@@ -215,11 +245,7 @@ public sealed class StorageCollector : ICollector
                 }
                 if (Smart.VendorSpecificRaw.Any(a.ContainsKey)) g.Notes.Add(Smart.VendorRawNoteText);
 
-                long? realloc = a.TryGetValue(5, out var a5) ? a5.Raw : null;
-                long? pend = a.TryGetValue(197, out var a197) ? a197.Raw : null;
-                long? unc = a.TryGetValue(198, out var a198) ? a198.Raw : null;
                 long? crc = a.TryGetValue(199, out var a199) ? a199.Raw : null;
-                var skey = Smart.IsReliableDiskSerial(d.Serial) ? Smart.SerialHash(d.Serial) : null;
                 SmartHistorySeries? series = skey != null && hist.TryGetValue(skey, out var se) ? se : null;
                 SmartHistoryEntry? prev = series?.Entries.LastOrDefault();
                 var trend = Smart.EvaluateReallocationTrend(skey, realloc, today, series);
@@ -341,7 +367,16 @@ public sealed class StorageCollector : ICollector
         }
 
         // --- Partições ---
-        try { CollectPartitions(res, letterDisk); }
+        try
+        {
+            var minFreeByDisk = CollectPartitions(res, letterDisk);
+            for (int i = 0; i < facts.Disks.Count; i++)
+            {
+                var df = facts.Disks[i];
+                if (minFreeByDisk.TryGetValue(df.DiskNumber, out var freePct))
+                    facts.Disks[i] = df with { FreePct = freePct };
+            }
+        }
         catch (Exception ex) { res.Note(Loc.T("Partições: ", "Partitions: ") + ex.Message.Trim()); }
 
         // --- TRIM ---
@@ -431,9 +466,10 @@ public sealed class StorageCollector : ICollector
     /// <summary>Título do grupo de partições; também usado para reencontrar o grupo ao acrescentar o TRIM.</summary>
     private static string PartTitle() => Loc.T("Partições", "Partitions");
 
-    /// <summary>Tabela de volumes locais (Win32_LogicalDisk com DriveType=3) com espaço livre. Alerta com menos de 20% livre em SSD ou menos de 10% em outros discos.</summary>
-    private static void CollectPartitions(SectionResult res, Dictionary<char, Disk> letterDisk)
+    /// <summary>Tabela de volumes locais (Win32_LogicalDisk com DriveType=3) com espaço livre. Alerta com menos de 20% livre em SSD ou menos de 10% em outros discos. Devolve o menor percentual livre por número de disco.</summary>
+    private static Dictionary<int, double> CollectPartitions(SectionResult res, Dictionary<char, Disk> letterDisk)
     {
+        var minFreeByDisk = new Dictionary<int, double>();
         var g = res.Group(PartTitle());
         var tb = g.Table("Volumes", Loc.T("Letra", "Letter"), Loc.T("Sistema de arquivos", "File system"), Loc.T("Rótulo", "Label"), Loc.T("Tipo de disco", "Disk type"), Loc.T("Livre", "Free"), "Total", Loc.T("% livre", "% free"));
         var vols = Wmi.Query("SELECT * FROM Win32_LogicalDisk WHERE DriveType=3", onError: e => res.Note("Win32_LogicalDisk: " + e));
@@ -446,6 +482,8 @@ public sealed class StorageCollector : ICollector
             double pct = Math.Round(free / tot * 100, 1);
             Disk? dk = null;
             if (dev.Length > 0) letterDisk.TryGetValue(char.ToUpperInvariant(dev[0]), out dk);
+            if (dk != null && (!minFreeByDisk.TryGetValue(dk.Number, out var prevPct) || pct < prevPct))
+                minFreeByDisk[dk.Number] = pct;
             var media = dk != null ? dk.Kind : "?";
             tb.AddRow(dev, v.S("FileSystem"), v.S("VolumeName"), media,
                 Fmt.Num(free, 1) + " GB", Fmt.Num(tot, 1) + " GB", Fmt.Num(pct, 1) + "%");
@@ -462,6 +500,7 @@ public sealed class StorageCollector : ICollector
                     id: "storage.low_space." + dev.TrimEnd(':'), toolId: "DISK_CLEANUP",
                     simple: Loc.T("A unidade está quase cheia. Libere espaço apagando ou movendo arquivos grandes.", "The drive is almost full. Free up space by deleting or moving large files."));
         }
+        return minFreeByDisk;
     }
 
     /// <summary>Estado do TRIM por "fsutil behavior query DisableDeleteNotify" (0 = TRIM ativo, 1 = desligado). Ferramenta externa com timeout de 10 s; falha vira nota.</summary>

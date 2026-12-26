@@ -30,9 +30,11 @@ public sealed class EventsCollector : ICollector
     public SectionResult Collect(SystemFacts facts)
     {
         var res = new SectionResult { Key = Key, Title = Title };
-        try { Boot(res); } catch (Exception ex) { res.Note(Loc.T("Eventos desde o boot: ", "Events since boot: ") + ex.Message.Trim()); }
-        try { Stability(res); } catch (Exception ex) { res.Note(Loc.T("Eventos de estabilidade: ", "Stability events: ") + ex.Message.Trim()); }
-        try { CollectTimeline(res); } catch (Exception ex) { res.Note(Loc.T("Linha do tempo de estabilidade: ", "Stability timeline: ") + ex.Message.Trim()); }
+        facts.ReviewedStabilityEvents.Clear();
+        Action<string> onReadError = _ => facts.AddPartialReason("events_unavailable");
+        try { Boot(res, onReadError); } catch (Exception ex) { res.Note(Loc.T("Eventos desde o boot: ", "Events since boot: ") + ex.Message.Trim()); }
+        try { Stability(res, facts, onReadError); } catch (Exception ex) { res.Note(Loc.T("Eventos de estabilidade: ", "Stability events: ") + ex.Message.Trim()); }
+        try { CollectTimeline(res, facts, onReadError); } catch (Exception ex) { res.Note(Loc.T("Linha do tempo de estabilidade: ", "Stability timeline: ") + ex.Message.Trim()); }
         return res;
     }
 
@@ -93,8 +95,47 @@ public sealed class EventsCollector : ICollector
     /// <summary>Formata a data no padrão UTC exigido pelo XPath de EventLogQuery (SystemTime em UTC, milissegundos zerados).</summary>
     private static string XTime(DateTime local) => local.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.000'Z'", System.Globalization.CultureInfo.InvariantCulture);
 
+    /// <summary>Indica se o evento pertence ao conjunto revisado de queda/estabilidade registrado nos fatos.</summary>
+    /// <param name="provider">Nome do provedor do evento.</param>
+    /// <param name="id">ID do evento.</param>
+    private static bool IsReviewedStabilityEvent(string provider, int id) =>
+        (Regex.IsMatch(provider, "Kernel-Power", RegexOptions.IgnoreCase) && id == 41)
+        || (string.Equals(provider, "Microsoft-Windows-WER-SystemErrorReporting", StringComparison.OrdinalIgnoreCase) && id == 1001)
+        || (string.Equals(provider, "BugCheck", StringComparison.OrdinalIgnoreCase) && id == 1001)
+        || (string.Equals(provider, "volmgr", StringComparison.OrdinalIgnoreCase) && (id == 161 || id == 162))
+        || Regex.IsMatch(provider, "WHEA", RegexOptions.IgnoreCase)
+        || (Regex.IsMatch(provider, "Display|nvlddmkm", RegexOptions.IgnoreCase) && id == 4101);
+
+    /// <summary>Adiciona um evento revisado de estabilidade a <see cref="SystemFacts.ReviewedStabilityEvents"/> sem duplicatas e sem mensagens ou caminhos.</summary>
+    /// <param name="facts">Fatos do sistema a preencher.</param>
+    /// <param name="provider">Nome do provedor do evento.</param>
+    /// <param name="eventId">ID do evento.</param>
+    /// <param name="recordTime">Data e hora de registro do evento.</param>
+    /// <param name="message">Mensagem usada apenas para decodificar o código bugcheck em eventos 1001.</param>
+    private static void RecordStabilityEvent(SystemFacts facts, string provider, int eventId, DateTime recordTime, string? message)
+    {
+        if (!IsReviewedStabilityEvent(provider, eventId)) return;
+        var utc = recordTime == DateTime.MinValue ? DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc) : recordTime.ToUniversalTime();
+        bool isBugCheck = eventId == 1001
+            && (string.Equals(provider, "Microsoft-Windows-WER-SystemErrorReporting", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(provider, "BugCheck", StringComparison.OrdinalIgnoreCase));
+        string? stopCode = isBugCheck ? CrashTimeline.DecodeStopCode(message)?.Code : null;
+
+        var idx = facts.ReviewedStabilityEvents.FindIndex(x =>
+            string.Equals(x.Provider, provider, StringComparison.OrdinalIgnoreCase)
+            && x.EventId == eventId
+            && x.RecordedAtUtc == utc);
+        if (idx >= 0)
+        {
+            if (facts.ReviewedStabilityEvents[idx].StopCode == null && stopCode != null)
+                facts.ReviewedStabilityEvents[idx] = facts.ReviewedStabilityEvents[idx] with { StopCode = stopCode };
+            return;
+        }
+        facts.ReviewedStabilityEvents.Add(new StabilityEventFact(provider, eventId, utc, stopCode));
+    }
+
     /// <summary>Consulta o log (mais recentes primeiro) com um filtro XPath e lê até <paramref name="max"/> eventos. Falha de leitura (ex.: log protegido sem administrador) vira nota e devolve o que foi lido.</summary>
-    private static List<Ev> Read(string log, string xpath, int max, SectionResult res)
+    private static List<Ev> Read(string log, string xpath, int max, SectionResult res, Action<string>? onReadError = null)
     {
         var list = new List<Ev>();
         try
@@ -115,7 +156,9 @@ public sealed class EventsCollector : ICollector
         }
         catch (Exception ex)
         {
-            res.Note(Loc.T($"Log {log}: leitura falhou ({ex.Message.Trim()})", $"Log {log}: read failed ({ex.Message.Trim()})"));
+            var note = Loc.T($"Log {log}: leitura falhou ({ex.Message.Trim()})", $"Log {log}: read failed ({ex.Message.Trim()})");
+            res.Note(note);
+            onReadError?.Invoke(note);
         }
         return list;
     }
@@ -128,7 +171,7 @@ public sealed class EventsCollector : ICollector
     }
 
     /// <summary>Erros críticos e de erro (Level 1 ou 2) desde o último boot, nos logs System e Application, agrupados por provedor e ID (12 mais frequentes).</summary>
-    private static void Boot(SectionResult res)
+    private static void Boot(SectionResult res, Action<string>? onReadError = null)
     {
         DateTime boot;
         var os = Wmi.First("SELECT LastBootUpTime FROM Win32_OperatingSystem");
@@ -147,7 +190,7 @@ public sealed class EventsCollector : ICollector
         bool capped = false;
         foreach (var log in new[] { "System", "Application" })
         {
-            var part = Read(log, xp, BootCap, res);
+            var part = Read(log, xp, BootCap, res, onReadError);
             if (part.Count >= BootCap) capped = true;
             all.AddRange(part);
         }
@@ -202,13 +245,13 @@ public sealed class EventsCollector : ICollector
     }
 
     /// <summary>Eventos dos últimos 7 dias ligados a engasgos: TDR de vídeo (Display 4101), erros de disco/volume (nível erro ou pior), WHEA e Kernel-Power 41. Avisa se houver algum.</summary>
-    private static void Stability(SectionResult res)
+    private static void Stability(SectionResult res, SystemFacts facts, Action<string>? onReadError = null)
     {
         var since = DateTime.Now.AddDays(-7);
         string[] provs = { "Display", "nvlddmkm", "disk", "storahci", "stornvme", "volmgr", "Microsoft-Windows-WHEA-Logger", "Microsoft-Windows-Kernel-Power" };
         var pc = string.Join(" or ", provs.Select(p => $"Provider[@Name='{p}']"));
         var xp = $"*[System[({pc}) and TimeCreated[@SystemTime>='{XTime(since)}']]]";
-        var raw = Read("System", xp, StabilityCap, res);
+        var raw = Read("System", xp, StabilityCap, res, onReadError);
         bool capped = raw.Count >= StabilityCap;
 
         // Filtro fino depois do XPath: 4101 é o evento de TDR ("driver parou de responder e se recuperou"); disco só conta nível <= 3 para ignorar ruído informativo.
@@ -219,6 +262,8 @@ public sealed class EventsCollector : ICollector
             (Regex.IsMatch(e.Provider, "Kernel-Power", RegexOptions.IgnoreCase) && e.Id == 41)).ToList();
 
         var items = ev.Select(e => (e.Provider, e.Id, e.Level, e.Time, Message: Clean(e.Message(), 150))).ToList();
+        foreach (var item in items)
+            RecordStabilityEvent(facts, item.Provider, item.Id, item.Time, item.Message);
         EvaluateStability(res, items, capped);
     }
 
@@ -267,7 +312,9 @@ public sealed class EventsCollector : ICollector
 
     /// <summary>Lê eventos de boot, queda, bugcheck e despejo dos últimos 7 dias com filtro por ID e monta a linha do tempo informativa.</summary>
     /// <param name="res">Seção de eventos em construção.</param>
-    private static void CollectTimeline(SectionResult res)
+    /// <param name="facts">Fatos do sistema a preencher com eventos revisados.</param>
+    /// <param name="onReadError">Callback opcional chamado quando a leitura do log falha.</param>
+    private static void CollectTimeline(SectionResult res, SystemFacts facts, Action<string>? onReadError = null)
     {
         var since = XTime(DateTime.Now.AddDays(-7));
         var xp = "*[System[TimeCreated[@SystemTime>='" + since + "'] and ("
@@ -278,9 +325,11 @@ public sealed class EventsCollector : ICollector
             + "(Provider[@Name='BugCheck'] and EventID=1001) or "
             + "(Provider[@Name='volmgr'] and (EventID=161 or EventID=162))"
             + ")]]";
-        var raw = Read("System", xp, TimelineCap, res);
+        var raw = Read("System", xp, TimelineCap, res, onReadError);
         bool capped = raw.Count >= TimelineCap;
         var mapped = raw.Select(e => new CrashRawEvent(e.Provider, e.Id, e.Level, e.Time, Clean(e.Message(), 600))).ToList();
+        foreach (var e in mapped)
+            RecordStabilityEvent(facts, e.Provider, e.Id, e.RecordTime, e.Message);
         var incidents = CrashTimeline.Correlate(mapped);
 
         var g = res.Group(Loc.T("Linha do tempo de estabilidade e telas azuis", "Stability and BSOD timeline"));

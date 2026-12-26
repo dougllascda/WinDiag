@@ -13,6 +13,8 @@ using WinDiag.Core.Live;
 //   WinDiag.Cli --profile gaming|work  (opção global, em qualquer posição) perfil de uso desta execução (não grava nas preferências)
 //   WinDiag.Cli --bloat                 programas de fábrica que a lista do WinDiag reconhece nesta máquina
 //   WinDiag.Cli --dump [arquivo.json]   varredura completa em JSON (stdout se sem arquivo); resumo por seção em stderr
+//   WinDiag.Cli --business-json [arquivo.json]  resumo Business (allowlist sem PII) em JSON (stdout se sem arquivo)
+//   WinDiag.Cli --validate-business-json <arquivo.json>  valida um JSON Business contra o contrato estrito
 //   WinDiag.Cli --history               nota, plano de ação e diff com a última leitura gravada (não grava nada)
 //   WinDiag.Cli --live [n]              n amostras ao vivo (padrão 3), uma por segundo
 //   WinDiag.Cli --replay-session <arq.json> [depois.json]  reanalisa sessão salva ou compara Antes x Depois (somente leitura)
@@ -307,6 +309,58 @@ if (args.Length > 0 && args[0] == "--dump")
     return 0;
 }
 
+if (args.Length > 0 && args[0] == "--business-json")
+{
+    var engine = new ScanEngine { ProfileOverride = profileOverride };
+    await engine.RunAsync();
+    var json = WinDiag.Core.Report.BusinessSummaryBuilder.BuildJson(engine.Facts);
+    if (args.Length > 1 && !string.IsNullOrWhiteSpace(args[1]))
+    {
+        var full = Path.GetFullPath(args[1]);
+        var dir = Path.GetDirectoryName(full);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        File.WriteAllText(full, json, new UTF8Encoding(false));
+    }
+    else
+    {
+        Console.WriteLine(json);
+    }
+    return 0;
+}
+
+if (args.Length > 0 && args[0] == "--validate-business-json")
+{
+    if (args.Length < 2 || string.IsNullOrWhiteSpace(args[1]))
+    {
+        Console.Error.WriteLine(Loc.T("uso: WinDiag.Cli --validate-business-json <arquivo.json>",
+            "usage: WinDiag.Cli --validate-business-json <file.json>"));
+        return 1;
+    }
+    if (!File.Exists(args[1]))
+    {
+        Console.Error.WriteLine(Loc.T("Arquivo não encontrado: ", "File not found: ") + args[1]);
+        return 1;
+    }
+    try
+    {
+        var reading = WinDiag.Business.Contracts.BusinessReadingSerializer.DeserializeAndValidate(File.ReadAllText(args[1], Encoding.UTF8));
+        Console.WriteLine(Loc.T(
+            $"Válido: schemaVersion={reading.SchemaVersion} readingKind={reading.ReadingKind} profile={reading.Profile} validSamples={reading.ValidSamples} isPartial={reading.IsPartial}",
+            $"Valid: schemaVersion={reading.SchemaVersion} readingKind={reading.ReadingKind} profile={reading.Profile} validSamples={reading.ValidSamples} isPartial={reading.IsPartial}"));
+        return 0;
+    }
+    catch (WinDiag.Business.Contracts.BusinessContractException ex)
+    {
+        Console.Error.WriteLine(Loc.T($"JSON Business inválido ({ex.ErrorCode}): ", $"Invalid Business JSON ({ex.ErrorCode}): ") + ex.Message);
+        return 2;
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine(Loc.T("Falha ao validar JSON Business: ", "Failed to validate Business JSON: ") + ex.Message);
+        return 2;
+    }
+}
+
 // --tools                 lista as ferramentas (Id, grupo, administrador, reinício)
 // --dry-tool ID           simula a ferramenta ID (nada é executado nem gravado)
 if (args.Length > 0 && args[0] == "--tools")
@@ -384,7 +438,7 @@ if (args.Length > 0 && (args[0] == "--audit" || args[0] == "--dry-cleanup"))
     return 0;
 }
 
-Console.Error.WriteLine(Loc.T("uso: WinDiag.Cli [--lang pt-BR|en|auto] [--profile gaming|work] --bloat | --dump [arquivo.json] | --history | --live [n] | --replay-session <arq.json> [depois.json] | --sensors [n] | --fixes | --dry-enable ID | --dry-disable ID | --tools | --dry-tool ID | --audit | --dry-cleanup | --check-update | --download-update",
-    "usage: WinDiag.Cli [--lang pt-BR|en|auto] [--profile gaming|work] --bloat | --dump [file.json] | --history | --live [n] | --replay-session <file.json> [after.json] | --sensors [n] | --fixes | --dry-enable ID | --dry-disable ID | --tools | --dry-tool ID | --audit | --dry-cleanup | --check-update | --download-update"));
+Console.Error.WriteLine(Loc.T("uso: WinDiag.Cli [--lang pt-BR|en|auto] [--profile gaming|work] --bloat | --dump [arquivo.json] | --business-json [arquivo.json] | --validate-business-json <arquivo.json> | --history | --live [n] | --replay-session <arq.json> [depois.json] | --sensors [n] | --fixes | --dry-enable ID | --dry-disable ID | --tools | --dry-tool ID | --audit | --dry-cleanup | --check-update | --download-update",
+    "usage: WinDiag.Cli [--lang pt-BR|en|auto] [--profile gaming|work] --bloat | --dump [file.json] | --business-json [file.json] | --validate-business-json <file.json> | --history | --live [n] | --replay-session <file.json> [after.json] | --sensors [n] | --fixes | --dry-enable ID | --dry-disable ID | --tools | --dry-tool ID | --audit | --dry-cleanup | --check-update | --download-update"));
 return 1;
 

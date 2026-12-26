@@ -789,34 +789,80 @@ public partial class MainWindow : Window, IDisposable
         menu.IsOpen = true;
     }
 
-    /// <summary>Exporta o relatório (HTML/texto) em thread de fundo; usuário e números de série são mascarados só no arquivo exportado, nunca na tela.</summary>
-    private async void Export_Click(object sender, RoutedEventArgs e)
+    /// <summary>Abre o menu de exportação (HTML, texto ou resumo empresarial JSON).</summary>
+    private void Export_Click(object sender, RoutedEventArgs e)
     {
         var engine = _engine;
         if (engine == null || _scanning || _exporting) return;
 
+        var menu = new ContextMenu { PlacementTarget = ExportButton, Placement = PlacementMode.Bottom };
+        var htmlItem = new MenuItem { Header = Loc.T("Relatório HTML (*.html)", "HTML report (*.html)") };
+        htmlItem.Click += (_, _) => _ = ExportReportAsync(engine, txt: false);
+        var txtItem = new MenuItem { Header = Loc.T("Texto (*.txt)", "Text (*.txt)") };
+        txtItem.Click += (_, _) => _ = ExportReportAsync(engine, txt: true);
+        var bizItem = new MenuItem { Header = Loc.T("Resumo empresarial JSON (*.json)", "Business summary JSON (*.json)") };
+        bizItem.Click += (_, _) => OpenBusinessExport(engine);
+
+        menu.Items.Add(htmlItem);
+        menu.Items.Add(txtItem);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(bizItem);
+        menu.IsOpen = true;
+    }
+
+    /// <summary>Abre a janela de exportação do resumo empresarial JSON com a última sessão de Trabalho salva, se houver.</summary>
+    /// <param name="engine">Varredura concluída de onde os fatos serão lidos.</param>
+    private void OpenBusinessExport(ScanEngine engine)
+    {
+        if (_scanning || _exporting) return;
+        CaptureSession? latest = null;
+        try { latest = new SessionStore().List("work").FirstOrDefault()?.Session; }
+        catch { /* histórico de sessões é opcional para a exportação */ }
+
+        var w = new BusinessExportWindow(engine.Facts, latest) { Owner = this };
+        if (w.ShowDialog() == true && !string.IsNullOrWhiteSpace(w.SavedPath))
+        {
+            StatusText.Text = Loc.T("Resumo empresarial salvo", "Business summary saved");
+            if (MessageBox.Show(this, Loc.T("Resumo empresarial salvo em:\n", "Business summary saved to:\n") + w.SavedPath + Loc.T("\n\nAbrir agora?", "\n\nOpen now?"), "WinDiag",
+                    MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes)
+            {
+                try { WinDiag.Core.Util.Shell.OpenUnelevated(w.SavedPath); } catch { }
+            }
+        }
+    }
+
+    /// <summary>Exporta o relatório (HTML/texto) em thread de fundo; usuário e números de série são mascarados só no arquivo exportado, nunca na tela.</summary>
+    /// <param name="engine">Varredura concluída a exportar.</param>
+    /// <param name="txt">true para texto simples; false para HTML.</param>
+    private async Task ExportReportAsync(ScanEngine engine, bool txt)
+    {
+        if (_scanning || _exporting) return;
+
+        string ext = txt ? ".txt" : ".html";
         var dlg = new SaveFileDialog
         {
             Title = Loc.T("Exportar relatório", "Export report"),
-            Filter = Loc.T("Relatório HTML (*.html)|*.html|Texto (*.txt)|*.txt", "HTML report (*.html)|*.html|Text (*.txt)|*.txt"),
+            Filter = txt
+                ? Loc.T("Texto (*.txt)|*.txt", "Text (*.txt)|*.txt")
+                : Loc.T("Relatório HTML (*.html)|*.html", "HTML report (*.html)|*.html"),
             FilterIndex = 1,
-            DefaultExt = ".html",
+            DefaultExt = ext,
             AddExtension = true,
             OverwritePrompt = true,
-            FileName = WinDiag.Core.Report.ReportWriter.DefaultFileName(".html"),
+            FileName = WinDiag.Core.Report.ReportWriter.DefaultFileName(ext),
             InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)
         };
         if (dlg.ShowDialog(this) != true) return;
 
         var path = dlg.FileName;
-        bool txt = string.Equals(System.IO.Path.GetExtension(path), ".txt", StringComparison.OrdinalIgnoreCase);
+        bool writeTxt = txt || string.Equals(System.IO.Path.GetExtension(path), ".txt", StringComparison.OrdinalIgnoreCase);
         _exporting = true;
         UpdateButtons();
         try
         {
             await Task.Run(() =>
             {
-                if (txt) WinDiag.Core.Report.ReportWriter.WriteTxt(engine, path);
+                if (writeTxt) WinDiag.Core.Report.ReportWriter.WriteTxt(engine, path);
                 else WinDiag.Core.Report.ReportWriter.WriteHtml(engine, path);
             });
             StatusText.Text = Loc.T("Relatório salvo", "Report saved");

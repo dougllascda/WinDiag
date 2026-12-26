@@ -164,6 +164,27 @@ public sealed class SystemFacts
     public int SsdCount { get; set; }
     /// <summary>true se alguma biblioteca Steam está em HDD.</summary>
     public bool SteamOnHdd { get; set; }
+    /// <summary>Resumo estruturado dos discos físicos (sem números de série em claro).</summary>
+    public List<DiskFact> Disks { get; set; } = new();
+
+    // --- Eventos revisados / estado parcial ---
+    /// <summary>Eventos revisados de queda/estabilidade (sem mensagens brutas nem caminhos locais).</summary>
+    public List<StabilityEventFact> ReviewedStabilityEvents { get; set; } = new();
+    /// <summary>Códigos de coleta parcial/incerta acumulados durante a varredura.</summary>
+    public List<string> PartialReasons { get; set; } = new();
+
+    /// <summary>Registra um código de coleta parcial sem duplicatas (case-insensitive); seguro entre coletores paralelos.</summary>
+    /// <param name="code">Código identificador do motivo parcial.</param>
+    public void AddPartialReason(string code)
+    {
+        if (string.IsNullOrWhiteSpace(code)) return;
+        var trimmed = code.Trim();
+        lock (PartialReasons)
+        {
+            if (!PartialReasons.Any(x => string.Equals(x, trimmed, StringComparison.OrdinalIgnoreCase)))
+                PartialReasons.Add(trimmed);
+        }
+    }
 
     // --- Segurança / serviços ---
     /// <summary>true se o hypervisor está em execução.</summary>
@@ -259,3 +280,21 @@ public sealed class StartupItem
     /// <summary>Nome do valor em StartupApproved.</summary>
     public string? ValueName { get; set; }
 }
+
+/// <summary>Resumo estruturado de um disco físico sem expor o número de série em claro.</summary>
+/// <param name="DiskNumber">Número do disco físico.</param>
+/// <param name="ComponentRef">Referência opaca estável do componente (hash do serial ou fallback pelo número do disco).</param>
+/// <param name="MediaType">Tipo de mídia normalizado ("nvme", "ssd", "hdd" ou "unknown").</param>
+/// <param name="Health">Saúde normalizada ("healthy", "warning", "unhealthy" ou "unknown").</param>
+/// <param name="ReallocatedCount">Contagem S.M.A.R.T. de setores realocados (ID 5), se lida.</param>
+/// <param name="PendingCount">Contagem S.M.A.R.T. de setores pendentes (ID 197), se lida.</param>
+/// <param name="UncorrectableCount">Contagem S.M.A.R.T. de setores incorrigíveis (ID 198), se lida.</param>
+/// <param name="FreePct">Menor percentual livre entre os volumes locais desse disco, se disponível.</param>
+public sealed record DiskFact(int DiskNumber, string ComponentRef, string MediaType, string Health, long? ReallocatedCount, long? PendingCount, long? UncorrectableCount, double? FreePct);
+
+/// <summary>Evento revisado de estabilidade ou queda, sem mensagens brutas nem caminhos locais.</summary>
+/// <param name="Provider">Nome do provedor do evento.</param>
+/// <param name="EventId">ID do evento.</param>
+/// <param name="RecordedAtUtc">Data e hora do registro em UTC.</param>
+/// <param name="StopCode">Código bugcheck normalizado, se presente (ex.: "0x000001CA").</param>
+public sealed record StabilityEventFact(string Provider, int EventId, DateTime RecordedAtUtc, string? StopCode);

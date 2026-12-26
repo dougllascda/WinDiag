@@ -5,7 +5,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace WinDiag.Tests;
 
 /// <summary>
-/// Cobertura de documentação: todo tipo e membro (de qualquer visibilidade) em WinDiag.Core e WinDiag.App deve ter
+/// Cobertura de documentação: todo tipo e membro (de qualquer visibilidade) em WinDiag.Business.Contracts, WinDiag.Core e WinDiag.App deve ter
 /// comentário de documentação XML ou &lt;inheritdoc/&gt;. O teste só parseia a sintaxe; não compila nada.
 /// </summary>
 public class DocCoverageTests
@@ -25,7 +25,7 @@ public class DocCoverageTests
 
     private static IEnumerable<string> SourceFiles(string root)
     {
-        foreach (var project in new[] { "WinDiag.Core", "WinDiag.App" })
+        foreach (var project in new[] { "WinDiag.Business.Contracts", "WinDiag.Core", "WinDiag.App" })
         {
             var projDir = Path.Combine(root, "app", project);
             foreach (var file in Directory.EnumerateFiles(projDir, "*.cs", SearchOption.AllDirectories))

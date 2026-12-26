@@ -11,6 +11,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "WinDiag.Cli", "WinDiag.Cli\
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "WinDiag.Tests", "WinDiag.Tests\WinDiag.Tests.csproj", "{3BD0EDFB-FE85-46F0-BE77-6333CB0A9887}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "WinDiag.Business.Contracts", "WinDiag.Business.Contracts\WinDiag.Business.Contracts.csproj", "{3ADEBF87-D9E7-44B7-9ED7-4CBCFE057618}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -36,5 +38,9 @@ Global
 		{3BD0EDFB-FE85-46F0-BE77-6333CB0A9887}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{3BD0EDFB-FE85-46F0-BE77-6333CB0A9887}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{3BD0EDFB-FE85-46F0-BE77-6333CB0A9887}.Release|Any CPU.Build.0 = Release|Any CPU
+		{3ADEBF87-D9E7-44B7-9ED7-4CBCFE057618}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{3ADEBF87-D9E7-44B7-9ED7-4CBCFE057618}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{3ADEBF87-D9E7-44B7-9ED7-4CBCFE057618}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{3ADEBF87-D9E7-44B7-9ED7-4CBCFE057618}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal
