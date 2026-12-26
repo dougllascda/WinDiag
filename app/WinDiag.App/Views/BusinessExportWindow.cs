@@ -97,7 +97,7 @@ public sealed class BusinessExportWindow : Window
         _includeSessionCheck = new CheckBox
         {
             Content = sessionLabel,
-            IsChecked = false,
+            IsChecked = latestWorkSession is not null && facts.Profile == UsageProfile.Work,
             Margin = new Thickness(0, 0, 0, 10),
             Visibility = latestWorkSession is not null ? Visibility.Visible : Visibility.Collapsed
         };

@@ -28,6 +28,13 @@ public static class BusinessSummaryBuilder
         var id = (readingId ?? Guid.NewGuid()).ToString("D");
         var timestamp = (capturedAtUtc ?? DateTime.UtcNow).ToUniversalTime();
         var isWork = facts.Profile == UsageProfile.Work;
+        var profile = isWork ? "work" : "gaming";
+        if (session is not null)
+        {
+            if (string.Equals(session.Profile, "work", StringComparison.OrdinalIgnoreCase)) profile = "work";
+            else if (string.Equals(session.Profile, "gaming", StringComparison.OrdinalIgnoreCase)) profile = "gaming";
+        }
+        var ruleVersion = profile == "work" ? "work-1" : "gaming-1";
 
         var reasons = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         lock (facts.PartialReasons)
@@ -146,8 +153,8 @@ public static class BusinessSummaryBuilder
             ReadingId = id,
             CapturedAtUtc = timestamp,
             CollectorVersion = AppInfo.Version,
-            RuleVersion = isWork ? "work-1" : "gaming-1",
-            Profile = isWork ? "work" : "gaming",
+            RuleVersion = ruleVersion,
+            Profile = profile,
             ReadingKind = readingKind,
             DurationSec = durationSec,
             SamplePeriodSec = samplePeriodSec,

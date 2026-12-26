@@ -329,6 +329,21 @@ public class BusinessB01Tests
     }
 
     [Fact]
+    public void WorkSession_WithGamingFacts_UsesSessionProfileAndRuleVersion()
+    {
+        var facts = CreateCompleteAdminFacts();
+        facts.Profile = UsageProfile.Gaming;
+        var session = CreateWorkSession(30, _ => 38.6);
+
+        var json = BusinessSummaryBuilder.BuildJson(facts, session: session, readingId: FixedReadingId, capturedAtUtc: FixedCapturedUtc);
+        var parsed = BusinessReadingSerializer.DeserializeAndValidate(json);
+
+        Assert.Equal("session", parsed.ReadingKind);
+        Assert.Equal("work", parsed.Profile);
+        Assert.Equal("work-1", parsed.RuleVersion);
+    }
+
+    [Fact]
     public void ValuesAndUnits_MatchSourceFacts_AndReportWriterStillBuildsHtmlAndTxt()
     {
         var engine = new ScanEngine();
