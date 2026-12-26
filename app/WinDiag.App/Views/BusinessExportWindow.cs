@@ -88,6 +88,11 @@ public sealed class BusinessExportWindow : Window
             "Review the contents before saving. Nothing is sent over the network and no personal or raw data leaves this computer."), 12.5);
         subtitle.Margin = new Thickness(0, 4, 0, 0);
         header.Children.Add(subtitle);
+        var compat = Ui.Muted(Loc.T(
+            "Compatível com importação direta no painel WinDiag Business.",
+            "Compatible with direct import into the WinDiag Business panel."), 12);
+        compat.Margin = new Thickness(0, 2, 0, 0);
+        header.Children.Add(compat);
         root.Children.Add(header);
 
         // Opção de incluir última sessão de Trabalho

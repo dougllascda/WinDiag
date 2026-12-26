@@ -30,6 +30,11 @@ public sealed class UserPrefs
     public DateTime? LastUpdateCheckUtc { get; set; }
     /// <summary>Versão que o usuário escolheu pular (ex.: "1.3.0"); null se nenhuma.</summary>
     public string? SkippedVersion { get; set; }
+    /// <summary>Quantidade máxima de sessões de desempenho mantidas em disco (1 a 200; padrão 30).</summary>
+    public int SessionRetentionCount { get; set; } = 30;
+
+    /// <summary>Limita a quantidade de sessões retidas ao intervalo permitido (1 a 200).</summary>
+    public static int ClampSessionRetention(int value) => Math.Clamp(value, 1, 200);
 
     /// <summary>Converte a preferência de frequência em <see cref="Update.UpdateFrequency"/>; vazio, nulo ou inválido é Semanal (Weekly).</summary>
     /// <param name="pref">Valor de <see cref="UpdateFrequency"/>.</param>
@@ -113,6 +118,7 @@ public sealed class UserPrefs
             p.Profile ??= "";
             if (string.IsNullOrWhiteSpace(p.UpdateFrequency)) p.UpdateFrequency = "Weekly";
             if (p.PsuWatts is <= 0) p.PsuWatts = null;
+            p.SessionRetentionCount = p.SessionRetentionCount <= 0 ? 30 : ClampSessionRetention(p.SessionRetentionCount);
             return p;
         }
         catch (JsonException)

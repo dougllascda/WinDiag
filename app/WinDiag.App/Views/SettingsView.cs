@@ -21,6 +21,10 @@ public sealed class SettingsView : UserControl
     private static readonly string[] LangLabels = { Loc.T("Automático", "Automatic"), "Português", "English" };
     /// <summary>Códigos gravados em <c>UserPrefs.Language</c>; "Auto" segue o idioma do Windows.</summary>
     private static readonly string[] LangCodes = { "Auto", "pt-BR", "en" };
+    /// <summary>Opções de retenção de sessões salvas exibidas nas configurações.</summary>
+    private static readonly int[] RetentionValues = { 10, 30, 60, 100 };
+    /// <summary>Rótulos do seletor de retenção, alinhados a <see cref="RetentionValues"/>.</summary>
+    private static readonly string[] RetentionLabels = { "10", "30", "60", "100" };
 
     /// <summary>Refaz a varredura (usado ao salvar a fonte).</summary>
     private readonly Func<Task> _rescan;
@@ -274,26 +278,51 @@ public sealed class SettingsView : UserControl
         }
     }
 
-    /// <summary>Monta o bloco de dados: pastas de histórico, logs e preferências, com ações de abrir e limpar.</summary>
+    /// <summary>Monta o bloco de dados: pastas de histórico, sessões, logs e preferências, com ações de abrir, retenção e limpar.</summary>
     private StackPanel BuildData()
     {
         var sp = new StackPanel();
         sp.Children.Add(Ui.LabelValue(Loc.T("Histórico de leituras", "Scan history"), HistoryDir));
+        sp.Children.Add(Ui.LabelValue(Loc.T("Sessões de desempenho", "Performance sessions"), WinDiag.Core.Live.SessionStore.DefaultDir));
         sp.Children.Add(Ui.LabelValue(Loc.T("Registros de erro (logs)", "Error logs"), App.LogDirectory));
         sp.Children.Add(Ui.LabelValue(Loc.T("Preferências", "Preferences"), WinDiag.Core.Settings.UserPrefs.FilePath));
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
-        var openHist = new Button { Content = Loc.T("Abrir pasta do histórico", "Open history folder"), Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 8, 0) };
+        int retIdx = NearestRetentionIndex(Prefs.Read().SessionRetentionCount);
+        var retSeg = new Segmented(RetentionLabels, retIdx, i => Prefs.Update(p => p.SessionRetentionCount = RetentionValues[i]));
+        System.Windows.Automation.AutomationProperties.SetName(retSeg, Loc.T("Retenção de sessões", "Session retention"));
+        sp.Children.Add(Labeled(Loc.T("Retenção de sessões", "Session retention"), retSeg));
+        var row = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+        var openHist = new Button { Content = Loc.T("Abrir pasta do histórico", "Open history folder"), Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 8, 4) };
         openHist.Click += (_, _) => OpenFolder(HistoryDir);
-        var openLogs = new Button { Content = Loc.T("Abrir pasta dos logs", "Open logs folder"), Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 8, 0) };
+        var openLogs = new Button { Content = Loc.T("Abrir pasta dos logs", "Open logs folder"), Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 8, 4) };
         openLogs.Click += (_, _) => OpenFolder(App.LogDirectory);
-        var clear = new Button { Content = Loc.T("Limpar histórico", "Clear history"), Padding = new Thickness(12, 4, 12, 4) };
+        var clear = new Button { Content = Loc.T("Limpar histórico", "Clear history"), Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 8, 4) };
         clear.Click += (_, _) => ClearHistory();
+        var clearSessions = new Button { Content = Loc.T("Limpar sessões", "Clear sessions"), Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 0, 4) };
+        clearSessions.Click += (_, _) => ClearSessions();
         row.Children.Add(openHist);
         row.Children.Add(openLogs);
         row.Children.Add(clear);
+        row.Children.Add(clearSessions);
         sp.Children.Add(row);
         sp.Children.Add(_dataMsg);
         return sp;
+    }
+
+    /// <summary>Encontra o índice exato ou mais próximo em <see cref="RetentionValues"/> para a quantidade informada.</summary>
+    private static int NearestRetentionIndex(int count)
+    {
+        int best = 0;
+        int bestDist = int.MaxValue;
+        for (int i = 0; i < RetentionValues.Length; i++)
+        {
+            int dist = Math.Abs(RetentionValues[i] - count);
+            if (dist < bestDist)
+            {
+                bestDist = dist;
+                best = i;
+            }
+        }
+        return best;
     }
 
     /// <summary>Abre uma pasta no Explorer, criando-a se não existir.</summary>
@@ -331,6 +360,25 @@ public sealed class SettingsView : UserControl
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Say(_dataMsg, Loc.T("Não foi possível limpar tudo: ", "Could not clear everything: ") + ex.Message, "WarnBrush");
+        }
+    }
+
+    /// <summary>Apaga só as sessões de desempenho salvas, depois de confirmar; snapshots de desfazer não são afetados.</summary>
+    private void ClearSessions()
+    {
+        if (!ConfirmDialog.Ask(Window.GetWindow(this), "WinDiag", Loc.T("Limpar as sessões de desempenho?", "Clear performance sessions?"),
+                Loc.T("Os arquivos de sessões salvas em " + WinDiag.Core.Live.SessionStore.DefaultDir + " serão apagados. Os snapshots de desfazer em %ProgramData%\\WinDiagMaint\\snapshots NÃO são afetados.",
+                      "Saved session files in " + WinDiag.Core.Live.SessionStore.DefaultDir + " will be deleted. Undo snapshots in %ProgramData%\\WinDiagMaint\\snapshots are NOT affected."),
+                warn: true, okText: Loc.T("Limpar", "Clear"), cancelText: Loc.T("Cancelar", "Cancel"), defaultCancel: true))
+            return;
+        try
+        {
+            int n = new WinDiag.Core.Live.SessionStore().ClearAll();
+            Say(_dataMsg, n + Loc.T(" sessão(ões) removida(s).", " session(s) removed."), "OkBrush");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Say(_dataMsg, Loc.T("Não foi possível limpar todas as sessões: ", "Could not clear all sessions: ") + ex.Message, "WarnBrush");
         }
     }
 

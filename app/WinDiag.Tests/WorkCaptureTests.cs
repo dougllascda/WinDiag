@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using WinDiag.Core;
 using WinDiag.Core.Live;
+using WinDiag.Core.Settings;
 
 namespace WinDiag.Tests;
 
@@ -514,5 +515,79 @@ public class WorkCaptureTests
             Assert.DoesNotMatch(PtLeak, ex.Message);
         }
         finally { Loc.Set("pt-BR"); }
+    }
+
+    [Fact]
+    public void UserPrefs_SessionRetention_DefaultsClampsAndRoundTrips()
+    {
+        Assert.Equal(30, new UserPrefs().SessionRetentionCount);
+        Assert.Equal(1, UserPrefs.ClampSessionRetention(0));
+        Assert.Equal(1, UserPrefs.ClampSessionRetention(-10));
+        Assert.Equal(60, UserPrefs.ClampSessionRetention(60));
+        Assert.Equal(200, UserPrefs.ClampSessionRetention(250));
+
+        var dir = Path.Combine(Path.GetTempPath(), "wd_prefs_" + Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(dir, "settings.json");
+        try
+        {
+            Directory.CreateDirectory(dir);
+
+            File.WriteAllText(path, "{\"sessionRetentionCount\": 0}");
+            Assert.Equal(30, UserPrefs.Load(path).SessionRetentionCount);
+
+            File.WriteAllText(path, "{\"sessionRetentionCount\": -5}");
+            Assert.Equal(30, UserPrefs.Load(path).SessionRetentionCount);
+
+            File.WriteAllText(path, "{\"sessionRetentionCount\": 999}");
+            Assert.Equal(200, UserPrefs.Load(path).SessionRetentionCount);
+
+            var custom = new UserPrefs { SessionRetentionCount = 60 };
+            Assert.True(custom.Save(path));
+            Assert.Equal(60, UserPrefs.Load(path).SessionRetentionCount);
+        }
+        finally
+        {
+            try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void SessionStore_RespectsCustomMaxSessionsAndClearAllKeepsUnrelatedFiles()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "wd_ret_" + Guid.NewGuid().ToString("N"));
+        var sessionsDir = Path.Combine(root, "sessions");
+        var otherDir = Path.Combine(root, "other");
+        try
+        {
+            Directory.CreateDirectory(sessionsDir);
+            Directory.CreateDirectory(otherDir);
+            var unrelatedInSessions = Path.Combine(sessionsDir, "notes.txt");
+            var unrelatedInOther = Path.Combine(otherDir, "keep.json");
+            File.WriteAllText(unrelatedInSessions, "keep me");
+            File.WriteAllText(unrelatedInOther, "{\"ok\":true}");
+
+            var store = new SessionStore(sessionsDir, maxSessions: 2);
+            var baseUtc = new DateTime(2026, 12, 26, 6, 0, 0, DateTimeKind.Utc);
+            for (int i = 0; i < 4; i++)
+            {
+                var s = BuildSession(10, _ => 40.0, startedAtUtc: baseUtc.AddMinutes(i));
+                s.SessionId = $"2222222{i}-0000-0000-0000-000000000000";
+                store.Save(s);
+            }
+
+            var remaining = store.List();
+            Assert.Equal(2, remaining.Count);
+            Assert.Equal("22222223-0000-0000-0000-000000000000", remaining[0].Session.SessionId);
+            Assert.Equal("22222222-0000-0000-0000-000000000000", remaining[1].Session.SessionId);
+
+            Assert.Equal(2, store.ClearAll());
+            Assert.Empty(store.List());
+            Assert.True(File.Exists(unrelatedInSessions));
+            Assert.True(File.Exists(unrelatedInOther));
+        }
+        finally
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch { }
+        }
     }
 }

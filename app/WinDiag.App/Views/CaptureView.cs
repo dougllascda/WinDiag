@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using WinDiag.Core;
 using WinDiag.Core.Live;
 using WinDiag.Core.Model;
+using WinDiag.Core.Settings;
 
 namespace WinDiag.App.Views;
 
@@ -331,7 +332,7 @@ public sealed class CaptureView : UserControl, IDisposable
             return;
         }
 
-        try { new SessionStore().Save(session); } catch { /* falha de disco nunca interrompe o resumo */ }
+        try { new SessionStore(maxSessions: UserPrefs.ClampSessionRetention(Prefs.Read().SessionRetentionCount)).Save(session); } catch { /* falha de disco nunca interrompe o resumo */ }
 
         bool showWorkReport = string.Equals(session.Profile, "work", StringComparison.OrdinalIgnoreCase) || session.Markers.Count > 0;
         var sum = Capture.Summarize(session.Samples, vram);
