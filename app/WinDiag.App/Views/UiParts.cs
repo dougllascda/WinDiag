@@ -64,9 +64,11 @@ public sealed class FindingRow : Border
         FindingTitle = f.Title;
         Tag = FindingId;
         Uid = FindingId;
-        SetResourceReference(BackgroundProperty, "PanelAltBrush");
+        SetResourceReference(BackgroundProperty, "PanelBrush");
+        SetResourceReference(BorderBrushProperty, "LineBrush");
+        BorderThickness = new Thickness(1);
         CornerRadius = new CornerRadius(6);
-        Padding = new Thickness(10, 7, 10, 7);
+        Padding = new Thickness(12, 9, 12, 9);
         Margin = new Thickness(0, 0, 0, 5);
         Cursor = Cursors.Hand;
 
@@ -80,7 +82,7 @@ public sealed class FindingRow : Border
         text.Inlines.Add(new Run(f.Title) { FontWeight = FontWeights.SemiBold });
         if (!string.IsNullOrWhiteSpace(f.Evidence))
         {
-            var ev = new Run(" -> " + f.Evidence);
+            var ev = new Run(" · " + f.Evidence);
             ev.SetResourceReference(TextElement.ForegroundProperty, "MutedBrush");
             text.Inlines.Add(ev);
         }
@@ -93,7 +95,7 @@ public sealed class FindingRow : Border
         AddDetail(tech, Loc.T("O que significa", "What it means"), f.Explain);
         AddDetail(tech, Loc.T("O que fazer", "What to do"), f.Action);
 
-        _details = new StackPanel { Margin = new Thickness(74, 6, 0, 0), Visibility = expanded ? Visibility.Visible : Visibility.Collapsed };
+        _details = new StackPanel { Margin = new Thickness(78, 6, 0, 0), Visibility = expanded ? Visibility.Visible : Visibility.Collapsed };
         if (simple)
         {
             _details.Children.Add(new TextBlock { Text = f.Simple, TextWrapping = TextWrapping.Wrap, FontSize = 12.5, Margin = new Thickness(0, 0, 0, 4) });

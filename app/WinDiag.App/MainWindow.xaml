@@ -16,7 +16,7 @@
         </Grid.RowDefinitions>
 
         <!-- Barra superior -->
-        <Border Grid.Row="0" Background="{DynamicResource SideBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="16,12">
+        <Border Grid.Row="0" Background="{DynamicResource SideBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="16,10">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -26,12 +26,12 @@
                 <!-- Logo e nome; o subtítulo é preenchido no idioma atual por ApplyTexts() no code-behind. -->
                 <Image Grid.Column="0" Source="{StaticResource WinDiagLogo}" Width="34" Height="34" Margin="0,0,12,0" RenderOptions.BitmapScalingMode="HighQuality" />
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                    <TextBlock Text="WinDiag" FontSize="18" FontWeight="SemiBold" />
+                    <TextBlock Text="WinDiag" FontSize="17" FontWeight="SemiBold" />
                     <TextBlock x:Name="SubtitleText" Style="{StaticResource MutedText}" />
                 </StackPanel>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                     <!-- Chip do perfil (Jogos/Trabalho): clicável e acessível por teclado; leva às Configurações, onde o perfil é trocado. -->
-                    <Border x:Name="ProfileChip" Margin="0,0,12,0" Padding="10,4" CornerRadius="12" BorderThickness="1" Cursor="Hand"
+                    <Border x:Name="ProfileChip" Margin="0,0,12,0" Padding="10,4" CornerRadius="6" BorderThickness="1" Cursor="Hand"
                             VerticalAlignment="Center" Focusable="True"
                             Background="{DynamicResource PanelAltBrush}" BorderBrush="{DynamicResource LineBrush}"
                             MouseLeftButtonUp="ProfileChip_Click" KeyDown="ProfileChip_KeyDown">

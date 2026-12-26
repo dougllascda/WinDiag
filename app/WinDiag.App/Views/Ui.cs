@@ -35,6 +35,15 @@ public static class Ui
         _ => "BadBrush"
     });
 
+    /// <summary>Pincel suave de fundo da severidade (OK, Info, Aviso, Atenção).</summary>
+    public static Brush SevSoftBrush(Severity s) => Res(s switch
+    {
+        Severity.Ok => "OkSoftBrush",
+        Severity.Info => "InfoSoftBrush",
+        Severity.Aviso => "WarnSoftBrush",
+        _ => "BadSoftBrush"
+    });
+
     /// <summary>Texto auxiliar em cor suave.</summary>
     public static TextBlock Muted(string text, double size = 12) => new()
     {
@@ -104,30 +113,35 @@ public static class Ui
         ToolTipService.SetInitialShowDelay(t, 900);
     }
 
-    /// <summary>Selo de severidade; o texto usa a chave BadgeTextBrush para ter contraste nos dois temas.</summary>
+    /// <summary>Selo de severidade em formato de pílula discreta com ponto indicador colorido.</summary>
     public static Border Badge(Finding f)
     {
         var brush = SevBrush(f.Sev);
+        var content = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+        content.Children.Add(new Ellipse { Width = 6, Height = 6, Fill = brush, Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center });
+        content.Children.Add(new TextBlock
+        {
+            Text = f.SevLabel,
+            Foreground = brush,
+            FontSize = 11,
+            FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center
+        });
         return new Border
         {
-            Background = brush,
-            CornerRadius = new CornerRadius(4),
-            Padding = new Thickness(7, 1, 7, 1),
-            MinWidth = 64,
+            Background = SevSoftBrush(f.Sev),
+            BorderBrush = Res("LineBrush"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(5),
+            Padding = new Thickness(8, 2, 8, 2),
+            MinWidth = 68,
             VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 1, 10, 0),
-            Child = new TextBlock
-            {
-                Text = f.SevLabel,
-                Foreground = Res("BadgeTextBrush"),
-                FontSize = 11,
-                FontWeight = FontWeights.Bold,
-                HorizontalAlignment = HorizontalAlignment.Center
-            }
+            Child = content
         };
     }
 
-    /// <summary>Linha de verificação: selo + título -> evidência; clique expande os detalhes (no modo Simples, a frase simples).</summary>
+    /// <summary>Linha de verificação: selo + título · evidência; clique expande os detalhes (no modo Simples, a frase simples).</summary>
     public static UIElement FindingItem(Finding f, bool expanded = false) => new FindingRow(f, expanded);
 
     // ---------- Modo Simples/Detalhado ----------

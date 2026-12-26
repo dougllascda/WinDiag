@@ -43,27 +43,30 @@ public static class ThemeManager
         "AccentBrush", "OkBrush", "InfoBrush", "WarnBrush", "BadBrush", "HoverBrush",
         "AccentHoverBrush", "OnAccentBrush", "BadgeTextBrush", "ChartGridBrush", "InputBrush",
         "BorderStrongBrush", "SelectedBrush", "RowAltBrush", "ScrollThumbBrush", "SwitchOffBrush",
-        "KnobBrush", "OverlayBrush"
+        "KnobBrush", "OverlayBrush",
+        "OkSoftBrush", "InfoSoftBrush", "WarnSoftBrush", "BadSoftBrush"
     };
 
     /// <summary>Cores do tema escuro, na mesma ordem de <see cref="Keys"/>; "#AARRGGBB" quando há transparência.</summary>
     private static readonly string[] DarkColors =
     {
-        "#12151A", "#0F1216", "#1A1E25", "#232933", "#2D3440", "#ECEFF4", "#9AA4B2",
-        "#4DA3FF", "#3DD68C", "#5AAEFF", "#F5C542", "#FF6B6B", "#2A313C",
-        "#7BBBFF", "#0B1220", "#10131A", "#2A313C", "#12151A",
-        "#4A5463", "#2B3A52", "#171B21", "#46505F", "#3A4250",
-        "#D0D5DD", "#B3101317"
+        "#0C0C0E", "#09090B", "#131317", "#1A1A20", "#25252D", "#F4F4F5", "#8E8E9A",
+        "#3B82F6", "#22C55E", "#38BDF8", "#F59E0B", "#EF4444", "#202028",
+        "#60A5FA", "#FFFFFF", "#F4F4F5", "#23232B", "#0F0F13",
+        "#343440", "#1D273B", "#101014", "#32323C", "#2E2E38",
+        "#F4F4F5", "#CC09090B",
+        "#2022C55E", "#2038BDF8", "#24F59E0B", "#24EF4444"
     };
 
     /// <summary>Cores do tema claro, na mesma ordem de <see cref="Keys"/>.</summary>
     private static readonly string[] LightColors =
     {
-        "#F6F7F9", "#EEF1F5", "#FFFFFF", "#F1F3F6", "#E1E5EA", "#1B1F24", "#5B6676",
-        "#1F6FEB", "#17804F", "#1F6FD1", "#9A6700", "#C62828", "#EAEEF3",
-        "#1A5FCF", "#FFFFFF", "#FFFFFF", "#E1E5EA", "#FFFFFF",
-        "#9AA3AF", "#DCEBFF", "#F8F9FB", "#BFC6D0", "#C5CBD3",
-        "#FFFFFF", "#B3FFFFFF"
+        "#FAFAFB", "#F3F3F5", "#FFFFFF", "#F4F4F6", "#E4E4E7", "#09090B", "#71717A",
+        "#1D4ED8", "#15803D", "#0369A1", "#B45309", "#B91C1C", "#ECECEF",
+        "#1E40AF", "#FFFFFF", "#09090B", "#E4E4E7", "#FFFFFF",
+        "#D4D4D8", "#E6EEFD", "#F9F9FB", "#C8C8D0", "#D4D4D8",
+        "#FFFFFF", "#CCFAFAFB",
+        "#1815803D", "#180369A1", "#1EB45309", "#18B91C1C"
     };
 
     /// <summary>Pincéis vivos por chave. Ficam mutáveis (nunca congelados) para que a troca de tema altere só a cor e todos os controles atualizem ao vivo.</summary>
