@@ -87,14 +87,22 @@ public sealed class AuditCleanupWindow : Window
 
         var intro = new StackPanel();
         intro.Children.Add(Ui.CardTitle(Loc.T("Auditoria de persistência e limpeza segura", "Persistence audit and safe cleanup")));
-        intro.Children.Add(Ui.Muted(Loc.T(
-            "A auditoria é 100% somente leitura. Drivers, runtimes, antivírus, tarefas do Windows e drivers kernel nunca podem ser alterados. Todos os itens começam desmarcados: simule (Dry-Run) antes de aplicar.",
-            "The audit is 100% read-only. Drivers, runtimes, antivirus software, Windows tasks and kernel drivers can never be modified. All items start unchecked: simulate (Dry-Run) before applying."), 12.5));
+        intro.Children.Add(Ui.Muted(Ui.Simple
+            ? Loc.T(
+                "A auditoria é 100% somente leitura. Drivers, runtimes, antivírus, tarefas do Windows e drivers kernel nunca podem ser alterados. Todos os itens começam desmarcados: veja a prévia das alterações antes de aplicar.",
+                "The audit is 100% read-only. Drivers, runtimes, antivirus software, Windows tasks and kernel drivers can never be modified. All items start unchecked: preview changes before applying.")
+            : Loc.T(
+                "A auditoria é 100% somente leitura. Drivers, runtimes, antivírus, tarefas do Windows e drivers kernel nunca podem ser alterados. Todos os itens começam desmarcados: simule (Dry-Run) antes de aplicar.",
+                "The audit is 100% read-only. Drivers, runtimes, antivirus software, Windows tasks and kernel drivers can never be modified. All items start unchecked: simulate (Dry-Run) before applying."), 12.5));
         root.Children.Add(intro);
 
         var bar = new WrapPanel { Margin = new Thickness(0, 12, 0, 10) };
         _auditBtn = MakeButton(Loc.T("Executar auditoria", "Run audit"), async (_, _) => await RunAuditAsync());
-        _dryBtn = MakeButton(Loc.T("Simular selecionados (Dry-Run)", "Simulate selected (Dry-Run)"), async (_, _) => await RunCleanupAsync(dryRun: true));
+        _dryBtn = MakeButton(
+            Ui.Simple
+                ? Loc.T("Ver prévia das alterações", "Preview changes")
+                : Loc.T("Simular selecionados (Dry-Run)", "Simulate selected (Dry-Run)"),
+            async (_, _) => await RunCleanupAsync(dryRun: true));
         _applyBtn = MakeButton(Loc.T("Aplicar selecionados", "Apply selected"), async (_, _) => await RunCleanupAsync(dryRun: false));
         _cancelBtn = MakeButton(Loc.T("Cancelar", "Cancel"), (_, _) => _cts?.Cancel());
         var tempBtn = MakeButton(Loc.T("Limpeza de temporários", "Temporary files cleanup"), (_, _) =>
@@ -293,12 +301,29 @@ public sealed class AuditCleanupWindow : Window
         _cts = new CancellationTokenSource();
         _logPanel.Children.Clear();
         _statusText.Text = dryRun
-            ? Loc.T("Executando simulação (Dry-Run)...", "Running simulation (Dry-Run)...")
+            ? (Ui.Simple
+                ? Loc.T("Preparando prévia das alterações...", "Preparing change preview...")
+                : Loc.T("Executando simulação (Dry-Run)...", "Running simulation (Dry-Run)..."))
             : Loc.T("Aplicando limpeza segura...", "Applying safe cleanup...");
         UpdateButtons();
 
         try
         {
+            if (dryRun && Ui.Simple)
+            {
+                string pre = Loc.T("[prévia] ", "[preview] ");
+                foreach (var item in plan.Items)
+                {
+                    var c = item.Candidate;
+                    if (!item.Allowed)
+                        AppendLog(Loc.T($"[BLOQUEADO] {c.Title}: {item.BlockReason}", $"[BLOCKED] {c.Title}: {item.BlockReason}"), "WarnBrush");
+                    else
+                        AppendLog($"{pre}{c.Title} → {item.SimplePreview}", "MutedBrush");
+                }
+                _statusText.Text = Loc.T("Prévia concluída. Nada foi alterado no sistema.", "Preview completed. Nothing was changed on the system.");
+                return;
+            }
+
             var progress = new Progress<string>(line =>
             {
                 var key = line.Contains("[ERRO]", StringComparison.Ordinal) || line.Contains("[ERROR]", StringComparison.Ordinal)
@@ -378,7 +403,7 @@ public sealed class AuditCleanupWindow : Window
         foreach (var st in rep.Startup)
         {
             var flags = new List<string>();
-            if (st.IsOrphan) flags.Add(Loc.T("ÓRFÃO", "ORPHAN"));
+            if (st.IsOrphan) flags.Add(st.InstalledSiblingVersion is not null ? Loc.T("VERSÃO ANTIGA", "OLD VERSION") : Loc.T("ÓRFÃO", "ORPHAN"));
             if (st.IsDuplicate) flags.Add(Loc.T("DUPLICADO", "DUPLICATE"));
             if (st.IsResidualApproved) flags.Add(Loc.T("RESÍDUO", "RESIDUAL"));
             if (st.Protected) flags.Add(Loc.T("PROTEGIDO", "PROTECTED"));
@@ -392,7 +417,7 @@ public sealed class AuditCleanupWindow : Window
         if (rep.Services.Count == 0) _servicesPanel.Children.Add(Ui.Empty());
         foreach (var s in rep.Services)
         {
-            var badge = s.IsOrphan ? Loc.T("ÓRFÃO", "ORPHAN") : s.IsDriver ? Loc.T("DRIVER (PROTEGIDO)", "DRIVER (PROTECTED)") : s.Protected ? Loc.T("PROTEGIDO", "PROTECTED") : s.StartMode;
+            var badge = s.IsOrphan ? (s.InstalledSiblingVersion is not null ? Loc.T("VERSÃO ANTIGA", "OLD VERSION") : Loc.T("ÓRFÃO", "ORPHAN")) : s.IsDriver ? Loc.T("DRIVER (PROTEGIDO)", "DRIVER (PROTECTED)") : s.Protected ? Loc.T("PROTEGIDO", "PROTECTED") : s.StartMode;
             var sp = new StackPanel();
             sp.Children.Add(new TextBlock { Text = $"{s.Name} ({s.DisplayName})  •  {badge}  •  {s.State}", FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
             sp.Children.Add(Ui.Muted(s.PathName, 11.5));
@@ -404,7 +429,7 @@ public sealed class AuditCleanupWindow : Window
         {
             var flags = new List<string> { t.State };
             if (t.Hidden) flags.Add(Loc.T("OCULTA", "HIDDEN"));
-            if (t.IsOrphan) flags.Add(Loc.T("ÓRFÃ", "ORPHAN"));
+            if (t.IsOrphan) flags.Add(t.InstalledSiblingVersion is not null ? Loc.T("VERSÃO ANTIGA", "OLD VERSION") : Loc.T("ÓRFÃ", "ORPHAN"));
             if (t.IsResidual) flags.Add(Loc.T("RESIDUAL", "RESIDUAL"));
             if (t.Protected) flags.Add(Loc.T("PROTEGIDA", "PROTECTED"));
             var sp = new StackPanel();

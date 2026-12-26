@@ -55,11 +55,15 @@ public static class PersistenceAuditor
     /// <param name="Pattern">Regex aplicada a nomes de apps/serviços.</param>
     private sealed record RedundancyDef(string GroupKey, string Pt, string En, Regex Pattern);
 
+    /// <summary>Segmento de pasta versionado (ex.: <c>v5.1.7</c>, <c>app-1.2.3</c>).</summary>
+    private static readonly Regex VersionSegment = new(@"^(?:v|app-)?\d+\.\d+(?:\.\d+)*$", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
     /// <summary>Grupos conhecidos de softwares com função sobreposta.</summary>
     private static readonly RedundancyDef[] RedundancyGroups =
     {
         new("route", "Otimizadores de rota", "Route optimizers", new Regex(@"\b(ExitLag|GearUP|NoPing|WTFast)\b", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)),
-        new("vpn", "VPNs / redes virtuais", "VPNs / virtual networks", new Regex(@"\b(Proton\s*VPN|Radmin\s*VPN|RvControlSvc|NordVPN|ExpressVPN|Surfshark|Mullvad)\b", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)),
+        new("vpn_privacy", "VPNs de privacidade", "Privacy VPNs", new Regex(@"\b(Proton\s*VPN|NordVPN|ExpressVPN|Surfshark|Mullvad|CyberGhost|Private\s*Internet\s*Access)\b", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)),
+        new("vpn_mesh", "Redes virtuais / LAN", "Virtual LAN / mesh networks", new Regex(@"\b(Radmin\s*VPN|RvControlSvc|Hamachi|ZeroTier|Tailscale)\b", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)),
         new("recorder", "Gravadores / overlays", "Recorders / overlays", new Regex(@"(NVIDIA\s*(ShadowPlay|App)|Action!|Medal|Outplayed|Overwolf)", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)),
         new("screenshot", "Captura de tela", "Screenshot tools", new Regex(@"\b(Lightshot|Gyazo|Greenshot)\b", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)),
     };
@@ -108,10 +112,52 @@ public static class PersistenceAuditor
         return report;
     }
 
+    /// <summary>Quando um executável ausente reside sob pasta versionada, procura outra versão instalada na mesma pasta pai.</summary>
+    /// <param name="exePath">Caminho do executável ausente.</param>
+    /// <param name="dirExists">Verificador de existência de diretório (injetável em testes).</param>
+    /// <param name="enumDirs">Enumerador de subdiretórios (injetável em testes).</param>
+    internal static string? FindSiblingAppVersion(
+        string? exePath,
+        Func<string, bool>? dirExists = null,
+        Func<string, IEnumerable<string>>? enumDirs = null)
+    {
+        if (string.IsNullOrWhiteSpace(exePath)) return null;
+        var match = FindVersionedAncestor(exePath);
+        if (match is null) return null;
+
+        dirExists ??= Directory.Exists;
+        enumDirs ??= Directory.EnumerateDirectories;
+        if (!dirExists(match.Value.ParentDir)) return null;
+
+        try
+        {
+            string? best = null;
+            foreach (var dir in enumDirs(match.Value.ParentDir))
+            {
+                var name = Path.GetFileName(dir.TrimEnd('\\', '/'));
+                if (!VersionSegment.IsMatch(name)) continue;
+                if (name.Equals(match.Value.VersionName, StringComparison.OrdinalIgnoreCase)) continue;
+                if (best is null || CompareVersionNames(name, best) > 0)
+                    best = name;
+            }
+            return best;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     /// <summary>Classifica entradas brutas de inicialização (órfãs, duplicadas em WOW6432Node e resíduos em StartupApproved).</summary>
     /// <param name="raw">Entradas coletadas.</param>
     /// <param name="fileExists">Verificador de existência de arquivo (injetável em testes).</param>
-    internal static List<AuditStartupEntry> AnalyzeStartupEntries(IReadOnlyList<RawStartupRow> raw, Func<string, bool>? fileExists = null)
+    /// <param name="dirExists">Verificador de existência de diretório (injetável em testes).</param>
+    /// <param name="enumDirs">Enumerador de subdiretórios (injetável em testes).</param>
+    internal static List<AuditStartupEntry> AnalyzeStartupEntries(
+        IReadOnlyList<RawStartupRow> raw,
+        Func<string, bool>? fileExists = null,
+        Func<string, bool>? dirExists = null,
+        Func<string, IEnumerable<string>>? enumDirs = null)
     {
         fileExists ??= File.Exists;
         var hkcuRunNames = raw
@@ -152,6 +198,7 @@ public static class PersistenceAuditor
             bool? exists = exe is not null && Regex.IsMatch(exe, @"^[A-Za-z]:\\", RegexOptions.CultureInvariant)
                 ? fileExists(exe)
                 : null;
+            string? sibling = exists == false ? FindSiblingAppVersion(exe, dirExists, enumDirs) : null;
             bool isOrphan = !isProtected && exists == false;
             bool isDup = !isProtected
                          && !r.IsRunOnce
@@ -166,6 +213,7 @@ public static class PersistenceAuditor
                 Command = r.Command,
                 TargetExe = exe,
                 TargetExists = exists,
+                InstalledSiblingVersion = sibling,
                 Enabled = r.Enabled,
                 IsRunOnce = r.IsRunOnce,
                 IsOrphan = isOrphan,
@@ -181,7 +229,13 @@ public static class PersistenceAuditor
     /// <summary>Classifica serviços brutos em terceiros ativos, drivers protegidos e órfãos com executável ausente.</summary>
     /// <param name="raw">Serviços lidos do WMI.</param>
     /// <param name="fileExists">Verificador de existência de arquivo (injetável em testes).</param>
-    internal static List<AuditServiceEntry> AnalyzeServices(IReadOnlyList<RawServiceRow> raw, Func<string, bool>? fileExists = null)
+    /// <param name="dirExists">Verificador de existência de diretório (injetável em testes).</param>
+    /// <param name="enumDirs">Enumerador de subdiretórios (injetável em testes).</param>
+    internal static List<AuditServiceEntry> AnalyzeServices(
+        IReadOnlyList<RawServiceRow> raw,
+        Func<string, bool>? fileExists = null,
+        Func<string, bool>? dirExists = null,
+        Func<string, IEnumerable<string>>? enumDirs = null)
     {
         fileExists ??= File.Exists;
         var list = new List<AuditServiceEntry>();
@@ -198,6 +252,7 @@ public static class PersistenceAuditor
             bool? exists = exe is not null && Regex.IsMatch(exe, @"^[A-Za-z]:\\", RegexOptions.CultureInvariant)
                 ? fileExists(exe)
                 : null;
+            string? sibling = exists == false ? FindSiblingAppVersion(exe, dirExists, enumDirs) : null;
             bool isOrphan = !isDriver && !isProtected && exists == false;
 
             list.Add(new AuditServiceEntry
@@ -210,6 +265,7 @@ public static class PersistenceAuditor
                 PathName = r.PathName,
                 TargetExe = exe,
                 TargetExists = exists,
+                InstalledSiblingVersion = sibling,
                 IsDriver = isDriver,
                 IsOrphan = isOrphan,
                 Protected = isProtected,
@@ -247,12 +303,12 @@ public static class PersistenceAuditor
             foreach (var app in raw)
             {
                 var m = gd.Pattern.Match(app.Name);
-                if (m.Success) matched.Add(NormalizeName(m.Value));
+                if (m.Success) matched.Add(NormalizeRedundancyToken(m.Value));
             }
             foreach (var sn in svcs)
             {
                 var m = gd.Pattern.Match(sn);
-                if (m.Success) matched.Add(NormalizeName(m.Value));
+                if (m.Success) matched.Add(NormalizeRedundancyToken(m.Value));
             }
             groupHits[gd.GroupKey] = matched.Count;
         }
@@ -318,7 +374,7 @@ public static class PersistenceAuditor
 
     /// <summary>Gera a lista de candidatos à limpeza segura a partir do relatório (todos com <c>DefaultSelected = false</c>).</summary>
     /// <param name="report">Relatório já preenchido.</param>
-    private static void BuildCandidates(AuditReport report)
+    internal static void BuildCandidates(AuditReport report)
     {
         int seq = 0;
         string NextId(string prefix) => $"{prefix}_{++seq}";
@@ -327,22 +383,31 @@ public static class PersistenceAuditor
         {
             if (st.Protected) continue;
             if (!st.IsOrphan && !st.IsDuplicate && !st.IsResidualApproved) continue;
-            var reason = st.IsOrphan
-                ? Loc.T("Executável não existe mais no disco (entrada órfã).", "Executable no longer exists on disk (orphan entry).")
-                : st.IsDuplicate
-                    ? Loc.T("Entrada duplicada em WOW6432Node já gerenciada em HKCU.", "Duplicate WOW6432Node entry already managed under HKCU.")
-                    : Loc.T("Resíduo em StartupApproved sem entrada correspondente ativa.", "Residual StartupApproved entry without an active counterpart.");
+            var oldVer = st.IsOrphan && st.InstalledSiblingVersion is not null ? FindVersionedAncestor(st.TargetExe)?.VersionName : null;
+            var title = oldVer is not null
+                ? Loc.T($"Remover entrada de versão antiga: {st.Name}", $"Remove old-version entry: {st.Name}")
+                : Loc.T($"Remover registro: {st.Name}", $"Remove registry entry: {st.Name}");
+            var reason = oldVer is not null
+                ? Loc.T(
+                    $"Aponta para versão antiga ({oldVer}), mas o programa segue instalado ({st.InstalledSiblingVersion}). Pode ser resíduo de atualização ou entrada recriada sob demanda; só remova se não for mais usada. Um snapshot reversível será salvo antes.",
+                    $"Points to an old version ({oldVer}), while the program is still installed ({st.InstalledSiblingVersion}). It may be an update leftover or an on-demand entry; remove only if unused. A reversible snapshot will be saved first.")
+                : st.IsOrphan
+                    ? Loc.T("Executável não existe mais no disco (entrada órfã).", "Executable no longer exists on disk (orphan entry).")
+                    : st.IsDuplicate
+                        ? Loc.T("Entrada duplicada em WOW6432Node já gerenciada em HKCU.", "Duplicate WOW6432Node entry already managed under HKCU.")
+                        : Loc.T("Resíduo em StartupApproved sem entrada correspondente ativa.", "Residual StartupApproved entry without an active counterpart.");
             report.Candidates.Add(new CleanupCandidate
             {
                 Id = NextId("reg"),
                 Kind = CleanupActionKind.RemoveRegistryValue,
                 Reversibility = CleanupReversibility.ReversibleSnapshot,
-                Title = Loc.T($"Remover registro: {st.Name}", $"Remove registry entry: {st.Name}"),
+                Title = title,
                 Target = $"{st.RegistryPath}\\{st.Name}",
                 Reason = reason,
                 RegistryPath = st.RegistryPath,
                 RegistryValueName = st.Name,
                 TargetExe = st.TargetExe,
+                InstalledSiblingVersion = st.InstalledSiblingVersion,
                 PerUser = st.PerUser,
                 DefaultSelected = false,
             });
@@ -353,16 +418,24 @@ public static class PersistenceAuditor
             if (svc.Protected || svc.IsDriver) continue;
             if (svc.IsOrphan)
             {
+                var oldVer = svc.InstalledSiblingVersion is not null ? FindVersionedAncestor(svc.TargetExe)?.VersionName : null;
                 report.Candidates.Add(new CleanupCandidate
                 {
                     Id = NextId("svcdel"),
                     Kind = CleanupActionKind.DeleteOrphanService,
                     Reversibility = CleanupReversibility.BackupBeforeDelete,
-                    Title = Loc.T($"Remover serviço órfão: {svc.Name}", $"Remove orphan service: {svc.Name}"),
+                    Title = oldVer is not null
+                        ? Loc.T($"Remover serviço de versão antiga: {svc.Name}", $"Remove old-version service: {svc.Name}")
+                        : Loc.T($"Remover serviço órfão: {svc.Name}", $"Remove orphan service: {svc.Name}"),
                     Target = $"{svc.Name} → {svc.TargetExe ?? svc.PathName}",
-                    Reason = Loc.T("Executável do serviço não existe mais no disco. Um backup .reg será salvo antes da remoção.", "Service executable no longer exists on disk. A .reg backup will be saved before removal."),
+                    Reason = oldVer is not null
+                        ? Loc.T(
+                            $"Aponta para versão antiga ({oldVer}), mas o programa segue instalado ({svc.InstalledSiblingVersion}). Pode ser resíduo de atualização ou serviço recriado sob demanda; só remova se não for mais usado. Um backup .reg será salvo antes.",
+                            $"Points to an old version ({oldVer}), while the program is still installed ({svc.InstalledSiblingVersion}). It may be an update leftover or an on-demand service; remove only if unused. A .reg backup will be saved first.")
+                        : Loc.T("Executável do serviço não existe mais no disco. Um backup .reg será salvo antes da remoção.", "Service executable no longer exists on disk. A .reg backup will be saved before removal."),
                     ServiceName = svc.Name,
                     TargetExe = svc.TargetExe,
+                    InstalledSiblingVersion = svc.InstalledSiblingVersion,
                     DefaultSelected = false,
                 });
             }
@@ -385,18 +458,26 @@ public static class PersistenceAuditor
         foreach (var task in report.Tasks)
         {
             if (task.Protected || (!task.IsOrphan && !task.IsResidual)) continue;
+            var oldVer = task.IsOrphan && task.InstalledSiblingVersion is not null ? FindVersionedAncestor(task.TargetExe)?.VersionName : null;
             report.Candidates.Add(new CleanupCandidate
             {
                 Id = NextId("task"),
                 Kind = CleanupActionKind.UnregisterScheduledTask,
                 Reversibility = CleanupReversibility.BackupBeforeDelete,
-                Title = Loc.T($"Remover tarefa agendada: {task.TaskName}", $"Remove scheduled task: {task.TaskName}"),
+                Title = oldVer is not null
+                    ? Loc.T($"Remover tarefa de versão antiga: {task.TaskName}", $"Remove old-version task: {task.TaskName}")
+                    : Loc.T($"Remover tarefa agendada: {task.TaskName}", $"Remove scheduled task: {task.TaskName}"),
                 Target = task.FullPath,
-                Reason = task.IsOrphan
-                    ? Loc.T("Executável da tarefa não existe mais no disco. Um backup .xml será salvo antes.", "Task executable no longer exists on disk. An .xml backup will be saved first.")
-                    : Loc.T("Tarefa residual de programa antigo. Um backup .xml será salvo antes.", "Residual task from an old program. An .xml backup will be saved first."),
+                Reason = oldVer is not null
+                    ? Loc.T(
+                        $"Aponta para versão antiga ({oldVer}), mas o programa segue instalado ({task.InstalledSiblingVersion}). Pode ser resíduo de atualização ou tarefa recriada sob demanda; só remova se não for mais usada. Um backup .xml será salvo antes.",
+                        $"Points to an old version ({oldVer}), while the program is still installed ({task.InstalledSiblingVersion}). It may be an update leftover or an on-demand task; remove only if unused. An .xml backup will be saved first.")
+                    : task.IsOrphan
+                        ? Loc.T("Executável da tarefa não existe mais no disco. Um backup .xml será salvo antes.", "Task executable no longer exists on disk. An .xml backup will be saved first.")
+                        : Loc.T("Tarefa residual de programa antigo. Um backup .xml será salvo antes.", "Residual task from an old program. An .xml backup will be saved first."),
                 TaskFullPath = task.FullPath,
                 TargetExe = task.TargetExe,
+                InstalledSiblingVersion = task.InstalledSiblingVersion,
                 DefaultSelected = false,
             });
         }
@@ -571,6 +652,7 @@ public static class PersistenceAuditor
                 bool? exists = firstExe is not null && Regex.IsMatch(firstExe, @"^[A-Za-z]:\\", RegexOptions.CultureInvariant)
                     ? File.Exists(firstExe)
                     : null;
+                string? sibling = exists == false ? FindSiblingAppVersion(firstExe) : null;
                 bool isOrphan = !prot && exists == false;
                 bool isResidual = !prot && (CleanupSafetyGuard.MatchesResidualAppPattern(name) || CleanupSafetyGuard.MatchesResidualAppPattern(folderPath));
                 string state = stateCode switch
@@ -591,6 +673,7 @@ public static class PersistenceAuditor
                     Actions = string.Join(" | ", actionParts),
                     TargetExe = firstExe,
                     TargetExists = exists,
+                    InstalledSiblingVersion = sibling,
                     IsOrphan = isOrphan,
                     IsResidual = isResidual,
                     Protected = prot,
@@ -757,6 +840,59 @@ public static class PersistenceAuditor
 
         var svcNames = report.Services.Select(s => s.Name).ToList();
         report.InstalledApps.AddRange(AnalyzeInstalledApps(raw, svcNames));
+    }
+
+    /// <summary>Localiza o diretório ancestral mais próximo cujo nome é uma versão (ex.: <c>v5.1.7</c>).</summary>
+    /// <param name="exePath">Caminho do executável.</param>
+    private static (string VersionName, string ParentDir)? FindVersionedAncestor(string? exePath)
+    {
+        if (string.IsNullOrWhiteSpace(exePath)) return null;
+        var dir = Path.GetDirectoryName(exePath.TrimEnd('\\', '/'));
+        while (!string.IsNullOrEmpty(dir))
+        {
+            var seg = Path.GetFileName(dir.TrimEnd('\\', '/'));
+            var parent = Path.GetDirectoryName(dir.TrimEnd('\\', '/'));
+            if (!string.IsNullOrEmpty(parent) && VersionSegment.IsMatch(seg))
+                return (seg, parent);
+            if (parent == dir) break;
+            dir = parent;
+        }
+        return null;
+    }
+
+    /// <summary>Compara dois rótulos de pasta versionados por segmentos numéricos.</summary>
+    /// <param name="a">Primeiro rótulo.</param>
+    /// <param name="b">Segundo rótulo.</param>
+    private static int CompareVersionNames(string a, string b)
+    {
+        static int[] Parse(string s)
+        {
+            var trimmed = Regex.Replace(s, @"^(?:v|app-)", "", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            var parts = trimmed.Split('.', StringSplitOptions.RemoveEmptyEntries);
+            var nums = new int[parts.Length];
+            for (int i = 0; i < parts.Length; i++)
+                int.TryParse(parts[i], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out nums[i]);
+            return nums;
+        }
+
+        var pa = Parse(a);
+        var pb = Parse(b);
+        int len = Math.Max(pa.Length, pb.Length);
+        for (int i = 0; i < len; i++)
+        {
+            int va = i < pa.Length ? pa[i] : 0;
+            int vb = i < pb.Length ? pb[i] : 0;
+            if (va != vb) return va.CompareTo(vb);
+        }
+        return string.Compare(a, b, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Normaliza o identificador de redundância agrupando serviços auxiliares ao próprio produto.</summary>
+    /// <param name="token">Trecho casado pela regex de redundância.</param>
+    private static string NormalizeRedundancyToken(string token)
+    {
+        var norm = NormalizeName(token);
+        return norm == "rvcontrolsvc" ? "radminvpn" : norm;
     }
 
     /// <summary>Normaliza nomes de itens para detecção de duplicidades e redundâncias.</summary>

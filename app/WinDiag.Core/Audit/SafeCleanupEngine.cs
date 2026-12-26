@@ -52,12 +52,22 @@ public sealed class SafeCleanupEngine
                 CleanupActionKind.LaunchInteractiveUninstall => Loc.T($"Abrir desinstalador oficial interativo: {c.UninstallApp?.Name ?? c.Target}", $"Open official interactive uninstaller: {c.UninstallApp?.Name ?? c.Target}"),
                 _ => c.Target,
             };
+            string simplePreview = c.Kind switch
+            {
+                CleanupActionKind.ServiceToManual => Loc.T($"Vai passar o serviço {c.ServiceName} para Manual (reversível).", $"Will set service {c.ServiceName} to Manual (reversible)."),
+                CleanupActionKind.RemoveRegistryValue => Loc.T($"Vai remover a entrada de inicialização {c.RegistryValueName} (reversível).", $"Will remove startup entry {c.RegistryValueName} (reversible)."),
+                CleanupActionKind.DeleteOrphanService => Loc.T($"Vai remover o serviço {c.ServiceName} depois de salvar um backup .reg.", $"Will remove service {c.ServiceName} after saving a .reg backup."),
+                CleanupActionKind.UnregisterScheduledTask => Loc.T($"Vai remover a tarefa agendada {c.TaskFullPath} depois de salvar um backup .xml.", $"Will remove scheduled task {c.TaskFullPath} after saving an .xml backup."),
+                CleanupActionKind.LaunchInteractiveUninstall => Loc.T($"Vai abrir o desinstalador oficial de {c.UninstallApp?.Name ?? c.Target}.", $"Will open the official uninstaller for {c.UninstallApp?.Name ?? c.Target}."),
+                _ => c.Title,
+            };
             items.Add(new CleanupPlanItem
             {
                 Candidate = c,
                 Allowed = block is null,
                 BlockReason = block,
                 ActionPreview = preview,
+                SimplePreview = simplePreview,
                 BackupPath = backup,
             });
         }

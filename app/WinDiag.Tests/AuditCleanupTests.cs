@@ -13,6 +13,12 @@ public class AuditCleanupTests
     private static readonly Regex PtLeak = new(@"[ãõçáéíóúâêôà]|\b(não|você|serviço|protegido|simulação|limpeza|exige)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly int[] SampleBinary = { 3, 0, 0, 0 };
+    private static readonly string[] ProtonTwoVersions = { @"C:\Program Files\Proton\VPN\v5.1.7", @"C:\Program Files\Proton\VPN\v5.1.8" };
+    private static readonly string[] ProtonSingleVersion = { @"C:\Program Files\Proton\VPN\v5.1.7" };
+    private static readonly string[] ProtonNewVersionOnly = { @"C:\Program Files\Proton\VPN\v5.1.8" };
+    private static readonly string[] DiscordTwoVersions = { @"C:\Users\u\AppData\Local\Discord\app-1.0", @"C:\Users\u\AppData\Local\Discord\app-1.2", @"C:\Users\u\AppData\Local\Discord\packages" };
+    private static readonly string[] NonVersionedDirs = { @"C:\Program Files\NewTool" };
+    private static readonly string[] RvServiceNames = { "RvControlSvc" };
 
     [Theory]
     [InlineData("Intel(R) Processor Graphics", "Intel Corporation")]
@@ -208,6 +214,127 @@ public class AuditCleanupTests
         {
             try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
         }
+    }
+
+    [Fact]
+    public void FindSiblingAppVersion_DetectsVersionedSiblingsAndIgnoresNonVersionedPaths()
+    {
+        Assert.Equal("v5.1.8", PersistenceAuditor.FindSiblingAppVersion(
+            @"C:\Program Files\Proton\VPN\v5.1.7\ProtonVPN.WireGuardService.exe",
+            d => d.Equals(@"C:\Program Files\Proton\VPN", StringComparison.OrdinalIgnoreCase),
+            _ => ProtonTwoVersions));
+
+        Assert.Equal("app-1.2", PersistenceAuditor.FindSiblingAppVersion(
+            @"C:\Users\u\AppData\Local\Discord\app-1.0\Discord.exe",
+            d => d.Equals(@"C:\Users\u\AppData\Local\Discord", StringComparison.OrdinalIgnoreCase),
+            _ => DiscordTwoVersions));
+
+        Assert.Null(PersistenceAuditor.FindSiblingAppVersion(
+            @"C:\Program Files\Proton\VPN\v5.1.7\ProtonVPN.WireGuardService.exe",
+            _ => true,
+            _ => ProtonSingleVersion));
+
+        Assert.Null(PersistenceAuditor.FindSiblingAppVersion(
+            @"C:\Program Files\OldTool\OldTool.exe",
+            _ => true,
+            _ => NonVersionedDirs));
+    }
+
+    [Fact]
+    public void AnalyzeServices_AndBuildCandidates_UseOldVersionWordingWhenSiblingExists()
+    {
+        var raw = new[]
+        {
+            new PersistenceAuditor.RawServiceRow("ProtonVPN WireGuard", "ProtonVPN WireGuard", "Manual", "Stopped", "Own Process", @"C:\Program Files\Proton\VPN\v5.1.7\ProtonVPN.WireGuardService.exe"),
+        };
+
+        var services = PersistenceAuditor.AnalyzeServices(
+            raw,
+            fileExists: _ => false,
+            dirExists: d => d.Equals(@"C:\Program Files\Proton\VPN", StringComparison.OrdinalIgnoreCase),
+            enumDirs: _ => ProtonNewVersionOnly);
+
+        var svc = Assert.Single(services);
+        Assert.True(svc.IsOrphan);
+        Assert.Equal("v5.1.8", svc.InstalledSiblingVersion);
+
+        var report = new AuditReport();
+        report.Services.AddRange(services);
+        PersistenceAuditor.BuildCandidates(report);
+
+        var cand = Assert.Single(report.Candidates);
+        Assert.Equal("v5.1.8", cand.InstalledSiblingVersion);
+        Assert.Contains("v5.1.7", cand.Reason, StringComparison.Ordinal);
+        Assert.Contains("v5.1.8", cand.Reason, StringComparison.Ordinal);
+        Assert.Contains("versão antiga", cand.Reason, StringComparison.OrdinalIgnoreCase);
+
+        Loc.Set("en");
+        try
+        {
+            var enReport = new AuditReport();
+            enReport.Services.AddRange(services);
+            PersistenceAuditor.BuildCandidates(enReport);
+            var enCand = Assert.Single(enReport.Candidates);
+            Assert.Contains("v5.1.7", enCand.Reason, StringComparison.Ordinal);
+            Assert.Contains("v5.1.8", enCand.Reason, StringComparison.Ordinal);
+            Assert.Contains("old version", enCand.Reason, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotMatch(PtLeak, enCand.Reason);
+        }
+        finally { Loc.Set("pt-BR"); }
+    }
+
+    [Fact]
+    public void AnalyzeInstalledApps_SplitsPrivacyAndMeshVpnGroups()
+    {
+        var privacyAndMesh = new[]
+        {
+            new PersistenceAuditor.RawInstalledAppRow("Proton VPN", "5.1.8", "Proton AG", "", @"C:\Program Files\Proton\VPN\unins000.exe", "", false, false),
+            new PersistenceAuditor.RawInstalledAppRow("Radmin VPN", "1.4", "Famatech", "", @"C:\Program Files (x86)\Radmin VPN\unins000.exe", "", false, false),
+        };
+        var splitResult = PersistenceAuditor.AnalyzeInstalledApps(privacyAndMesh, RvServiceNames, @"C:\", _ => true);
+        Assert.All(splitResult, app => Assert.Null(app.RedundancyGroup));
+
+        var twoPrivacy = new[]
+        {
+            new PersistenceAuditor.RawInstalledAppRow("Proton VPN", "5.1.8", "Proton AG", "", @"C:\Program Files\Proton\VPN\unins000.exe", "", false, false),
+            new PersistenceAuditor.RawInstalledAppRow("NordVPN", "7.30", "Nord Security", "", @"C:\Program Files\NordVPN\unins000.exe", "", false, false),
+        };
+        var dupResult = PersistenceAuditor.AnalyzeInstalledApps(twoPrivacy, Array.Empty<string>(), @"C:\", _ => true);
+        Assert.All(dupResult, app => Assert.NotNull(app.RedundancyGroup));
+    }
+
+    [Fact]
+    public void SafeCleanupEngine_SimplePreview_OmitsRawCommands()
+    {
+        var rawCmd = new Regex(@"\b(reg\s+(delete|export)|sc\s+(stop|config|delete)|schtasks)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        var engine = new SafeCleanupEngine(new SnapshotStore(Path.Combine(Path.GetTempPath(), "wdaudit_prev_" + Guid.NewGuid().ToString("N"))));
+        var candidates = new[]
+        {
+            new CleanupCandidate { Id = "1", Kind = CleanupActionKind.ServiceToManual, Reversibility = CleanupReversibility.ReversibleSnapshot, Title = "Set manual", ServiceName = "RvControlSvc" },
+            new CleanupCandidate { Id = "2", Kind = CleanupActionKind.RemoveRegistryValue, Reversibility = CleanupReversibility.ReversibleSnapshot, Title = "Remove reg", RegistryPath = @"HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run", RegistryValueName = "OldTool", PerUser = true },
+            new CleanupCandidate { Id = "3", Kind = CleanupActionKind.DeleteOrphanService, Reversibility = CleanupReversibility.BackupBeforeDelete, Title = "Remove svc", ServiceName = "OldSvc", TargetExe = @"C:\Missing\old.exe" },
+            new CleanupCandidate { Id = "4", Kind = CleanupActionKind.UnregisterScheduledTask, Reversibility = CleanupReversibility.BackupBeforeDelete, Title = "Remove task", TaskFullPath = @"\Vendor\OldTask" },
+        };
+
+        var plan = engine.BuildPreview(candidates, isAdmin: true, elevatedAsOtherUser: false);
+        foreach (var item in plan.Items)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(item.SimplePreview));
+            Assert.DoesNotMatch(rawCmd, item.SimplePreview);
+            Assert.Matches(rawCmd, item.ActionPreview);
+        }
+
+        Loc.Set("en");
+        try
+        {
+            var enPlan = engine.BuildPreview(candidates, isAdmin: true, elevatedAsOtherUser: false);
+            foreach (var item in enPlan.Items)
+            {
+                Assert.DoesNotMatch(rawCmd, item.SimplePreview);
+                Assert.DoesNotMatch(PtLeak, item.SimplePreview);
+            }
+        }
+        finally { Loc.Set("pt-BR"); }
     }
 
     [Fact]

@@ -58,6 +58,8 @@ public sealed class AuditStartupEntry
     public string? TargetExe { get; init; }
     /// <summary>true se o executável alvo existe no disco; false se não existe; null se não verificável.</summary>
     public bool? TargetExists { get; init; }
+    /// <summary>Outra versão instalada detectada na mesma pasta pai quando o executável ausente está em pasta versionada.</summary>
+    public string? InstalledSiblingVersion { get; init; }
     /// <summary>true se o item está habilitado na inicialização.</summary>
     public bool Enabled { get; init; } = true;
     /// <summary>true se vem de uma chave RunOnce.</summary>
@@ -95,6 +97,8 @@ public sealed class AuditTaskEntry
     public string? TargetExe { get; init; }
     /// <summary>true se o executável existe; false se não existe; null se não verificável.</summary>
     public bool? TargetExists { get; init; }
+    /// <summary>Outra versão instalada detectada na mesma pasta pai quando o executável ausente está em pasta versionada.</summary>
+    public string? InstalledSiblingVersion { get; init; }
     /// <summary>true se o executável local da tarefa não existe mais.</summary>
     public bool IsOrphan { get; init; }
     /// <summary>true se corresponde a padrão residual de programa já removido.</summary>
@@ -124,6 +128,8 @@ public sealed class AuditServiceEntry
     public string? TargetExe { get; init; }
     /// <summary>true se o executável existe; false se não existe; null se não verificável.</summary>
     public bool? TargetExists { get; init; }
+    /// <summary>Outra versão instalada detectada na mesma pasta pai quando o executável ausente está em pasta versionada.</summary>
+    public string? InstalledSiblingVersion { get; init; }
     /// <summary>true se é driver kernel ou de sistema de arquivos (nunca tratado como órfão).</summary>
     public bool IsDriver { get; init; }
     /// <summary>true se é serviço Win32 órfão (não driver, não protegido e .exe ausente).</summary>
@@ -212,6 +218,8 @@ public sealed class CleanupCandidate
     public string? TaskFullPath { get; init; }
     /// <summary>Caminho do executável esperado (para revalidação de órfãos antes de excluir).</summary>
     public string? TargetExe { get; init; }
+    /// <summary>Outra versão instalada detectada na mesma pasta pai quando o executável ausente está em pasta versionada.</summary>
+    public string? InstalledSiblingVersion { get; init; }
     /// <summary>Programa associado para desinstalação interativa (quando aplicável).</summary>
     public AuditInstalledApp? UninstallApp { get; init; }
     /// <summary>true se altera dados do usuário atual (HKCU).</summary>
@@ -235,6 +243,8 @@ public sealed class CleanupPlanItem
     public string? BlockReason { get; init; }
     /// <summary>Descrição exata da ação que seria executada.</summary>
     public string ActionPreview { get; init; } = "";
+    /// <summary>Descrição simples da ação em linguagem natural, sem comandos técnicos.</summary>
+    public string SimplePreview { get; init; } = "";
     /// <summary>Caminho do arquivo de backup prévio (.reg ou .xml), quando aplicável.</summary>
     public string? BackupPath { get; init; }
 }
