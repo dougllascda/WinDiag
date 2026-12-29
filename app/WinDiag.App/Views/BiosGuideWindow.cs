@@ -1,6 +1,7 @@
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using WinDiag.App.Themes;
 using WinDiag.Core;
 using WinDiag.Core.Knowledge;
@@ -89,9 +90,19 @@ public sealed class BiosGuideWindow : Window
 
         var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = root };
         var copy = new Button { Content = Loc.T("Copiar passos", "Copy steps"), MinWidth = 110, Margin = new Thickness(0, 0, 8, 0) };
+        var copyReset = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1800) };
+        copyReset.Tick += (_, _) => { copyReset.Stop(); copy.Content = Loc.T("Copiar passos", "Copy steps"); };
+        Closed += (_, _) => copyReset.Stop();
         copy.Click += (_, _) =>
         {
-            try { Clipboard.SetText(_plain); } catch (System.Runtime.InteropServices.ExternalException) { /* área de transferência ocupada */ }
+            try
+            {
+                Clipboard.SetText(_plain);
+                copy.Content = Loc.T("✓ Copiado", "✓ Copied");
+                copyReset.Stop();
+                copyReset.Start();
+            }
+            catch (System.Runtime.InteropServices.ExternalException) { /* área de transferência ocupada */ }
         };
         var close = new Button { Content = Loc.T("Fechar", "Close"), MinWidth = 90, IsDefault = true, IsCancel = true };
         close.Click += (_, _) => Close();

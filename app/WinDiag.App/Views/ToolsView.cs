@@ -28,6 +28,8 @@ public sealed class ToolsView : UserControl
     private readonly ToolRunner _runner = new();
     /// <summary>Campo de busca.</summary>
     private readonly TextBox _search = new() { Margin = new Thickness(0, 8, 0, 0), MaxLength = 80 };
+    /// <summary>Timer de debounce da busca de ferramentas.</summary>
+    private readonly DispatcherTimer _searchDebounce = new() { Interval = TimeSpan.FromMilliseconds(250) };
     /// <summary>Faixa "aberto com outra conta de administrador", visível só quando a leitura indica isso.</summary>
     private readonly ContentControl _userBanner = new() { IsTabStop = false };
     /// <summary>Contêiner das seções por categoria, refeito ao filtrar ou trocar de perfil.</summary>
@@ -57,7 +59,13 @@ public sealed class ToolsView : UserControl
         head.Children.Add(Ui.CardTitle(Loc.T("Buscar ferramenta", "Find a tool")));
         _onProfile = () => Dispatcher.BeginInvoke(Rebuild);
         System.Windows.Automation.AutomationProperties.SetName(_search, Loc.T("Buscar ferramenta por nome ou descrição", "Search tools by name or description"));
-        _search.TextChanged += (_, _) => Rebuild();
+        _searchDebounce.Tick += (_, _) => { _searchDebounce.Stop(); Rebuild(); };
+        _search.TextChanged += (_, _) =>
+        {
+            _searchDebounce.Stop();
+            if (string.IsNullOrEmpty(_search.Text)) Rebuild();
+            else _searchDebounce.Start();
+        };
         head.Children.Add(_search);
         head.Children.Add(Ui.Muted(Loc.T("Cada ferramenta mostra o que será executado antes de rodar. Só uma roda por vez.", "Each tool shows what will be run before it starts. Only one runs at a time."), 12));
         var topBtns = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
@@ -93,7 +101,7 @@ public sealed class ToolsView : UserControl
         catch (Exception ex) { _sections.Children.Add(Ui.Muted(Loc.T("Não foi possível carregar o catálogo de ferramentas: ", "Could not load the tool catalog: ") + ex.Message, 13)); return; }
 
         Loaded += (_, _) => ProfileUi.Changed += _onProfile;
-        Unloaded += (_, _) => ProfileUi.Changed -= _onProfile;
+        Unloaded += (_, _) => { _searchDebounce.Stop(); ProfileUi.Changed -= _onProfile; };
         Rebuild();
     }
 

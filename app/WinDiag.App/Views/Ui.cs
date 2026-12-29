@@ -96,16 +96,25 @@ public static class Ui
     /// <summary>Copia o texto de um <see cref="TextBlock"/> por duplo clique ou pelo menu de contexto.</summary>
     public static void AttachCopy(TextBlock t, string label)
     {
+        var reset = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+        reset.Tick += (_, _) => { reset.Stop(); t.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush"); };
+        t.Unloaded += (_, _) => reset.Stop();
+        void Flash()
+        {
+            t.SetResourceReference(TextBlock.ForegroundProperty, "OkBrush");
+            reset.Stop();
+            reset.Start();
+        }
         void Copy()
         {
-            try { Clipboard.SetText(t.Text ?? ""); } catch (System.Runtime.InteropServices.ExternalException) { /* área de transferência ocupada */ }
+            try { Clipboard.SetText(t.Text ?? ""); Flash(); } catch (System.Runtime.InteropServices.ExternalException) { /* área de transferência ocupada */ }
         }
         var item = new MenuItem { Header = WinDiag.Core.Loc.T("Copiar valor", "Copy value") };
         item.Click += (_, _) => Copy();
         var both = new MenuItem { Header = WinDiag.Core.Loc.T("Copiar rótulo e valor", "Copy label and value") };
         both.Click += (_, _) =>
         {
-            try { Clipboard.SetText($"{label}: {t.Text}"); } catch (System.Runtime.InteropServices.ExternalException) { }
+            try { Clipboard.SetText($"{label}: {t.Text}"); Flash(); } catch (System.Runtime.InteropServices.ExternalException) { }
         };
         t.ContextMenu = new ContextMenu { Items = { item, both } };
         t.MouseLeftButtonDown += (_, e) => { if (e.ClickCount == 2) { Copy(); e.Handled = true; } };
