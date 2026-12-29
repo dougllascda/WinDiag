@@ -34,6 +34,12 @@ public sealed class SettingsView : UserControl
     private readonly Segmented _mode;
     /// <summary>Seletor de perfil Jogos/Trabalho; sincronizado com <see cref="ProfileUi.Changed"/>.</summary>
     private readonly Segmented _profile;
+    /// <summary>Handlers de eventos estáticos, guardados para remoção em <c>Unloaded</c>.</summary>
+    private readonly Action _onProfile;
+    /// <summary>Handler de troca de tema, guardado para remoção em <c>Unloaded</c>.</summary>
+    private readonly Action _onTheme;
+    /// <summary>Handler de troca de modo Simples/Detalhado, guardado para remoção em <c>Unloaded</c>.</summary>
+    private readonly Action _onMode;
     /// <summary>Rótulos do seletor de perfil.</summary>
     private static readonly string[] ProfileLabels = { Loc.T("Jogos", "Gaming"), Loc.T("Trabalho", "Work") };
     /// <summary>Campo da potência da fonte (somente dígitos, validado também ao salvar).</summary>
@@ -70,7 +76,7 @@ public sealed class SettingsView : UserControl
 
         // Perfil de uso (a janela principal refaz a leitura ao receber ProfileUi.Changed)
         _profile = new Segmented(ProfileLabels, ProfileUi.IsWork ? 1 : 0, i => ProfileUi.Set(i == 1 ? WinDiag.Core.Model.UsageProfile.Work : WinDiag.Core.Model.UsageProfile.Gaming));
-        ProfileUi.Changed += () => _profile.Select(ProfileUi.IsWork ? 1 : 0);
+        _onProfile = () => _profile.Select(ProfileUi.IsWork ? 1 : 0);
         var profileBody = new StackPanel();
         profileBody.Children.Add(Labeled(Loc.T("Uso do PC", "PC use"), _profile));
         profileBody.Children.Add(Ui.Muted(Loc.T("Jogos mostra GPU, PCIe, monitores, sessão de jogo e captura. Trabalho mostra impressoras, programas de fábrica, bateria, atualizações e inicialização. Ao trocar, a leitura é refeita.",
@@ -79,12 +85,12 @@ public sealed class SettingsView : UserControl
 
         // Aparência
         _theme = new Segmented(ThemeLabels, (int)ThemeManager.Mode, i => ThemeManager.SetMode((ThemeMode)i));
-        ThemeManager.Changed += () => _theme.Select((int)ThemeManager.Mode);
+        _onTheme = () => _theme.Select((int)ThemeManager.Mode);
         root.Children.Add(Block("Aparência", "Appearance", Labeled(Loc.T("Tema", "Theme"), _theme)));
 
         // Modo
         _mode = new Segmented(ModeLabels, Ui.Simple ? 0 : 1, i => Ui.SetSimple(i == 0));
-        Ui.ModeChanged += () => _mode.Select(Ui.Simple ? 0 : 1);
+        _onMode = () => _mode.Select(Ui.Simple ? 0 : 1);
         var modeBody = new StackPanel();
         modeBody.Children.Add(Labeled(Loc.T("Modo de exibição", "Display mode"), _mode));
         modeBody.Children.Add(Ui.Muted(Loc.T("Simples mostra frases curtas e só as abas principais; Detalhado mostra todas as abas e os detalhes técnicos.", "Simple shows short sentences and only the main tabs; Detailed shows all tabs and the technical details.")));
@@ -133,6 +139,30 @@ public sealed class SettingsView : UserControl
         root.Children.Add(Block("Sobre", "About", BuildAbout()));
 
         Content = root;
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
+    }
+
+    /// <summary>Assina eventos estáticos ao carregar e sincroniza seletores com o estado atual.</summary>
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        ProfileUi.Changed -= _onProfile;
+        ProfileUi.Changed += _onProfile;
+        ThemeManager.Changed -= _onTheme;
+        ThemeManager.Changed += _onTheme;
+        Ui.ModeChanged -= _onMode;
+        Ui.ModeChanged += _onMode;
+        _onProfile();
+        _onTheme();
+        _onMode();
+    }
+
+    /// <summary>Solta eventos estáticos ao descarregar para evitar vazamento de memória.</summary>
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        ProfileUi.Changed -= _onProfile;
+        ThemeManager.Changed -= _onTheme;
+        Ui.ModeChanged -= _onMode;
     }
 
     /// <summary>Idioma já gravado nesta sessão, para ignorar reescolha do mesmo valor.</summary>

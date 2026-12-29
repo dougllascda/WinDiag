@@ -42,6 +42,8 @@ public sealed class ToolsView : UserControl
     private bool _running;
     /// <summary>Handler de troca de perfil, guardado para poder ser removido.</summary>
     private readonly Action _onProfile;
+    /// <summary>Janela hospedeira observada para o atalho Ctrl+F enquanto a aba está visível.</summary>
+    private Window? _win;
 
     /// <summary>Formata bytes no idioma atual (MB abaixo de 1 GB, GB acima).</summary>
     public static string Size(long bytes) => DiskCleanup.FormatBytes(bytes);
@@ -100,9 +102,58 @@ public sealed class ToolsView : UserControl
         }
         catch (Exception ex) { _sections.Children.Add(Ui.Muted(Loc.T("Não foi possível carregar o catálogo de ferramentas: ", "Could not load the tool catalog: ") + ex.Message, 13)); return; }
 
-        Loaded += (_, _) => ProfileUi.Changed += _onProfile;
-        Unloaded += (_, _) => { _searchDebounce.Stop(); ProfileUi.Changed -= _onProfile; };
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
         Rebuild();
+    }
+
+    /// <summary>Assina eventos de perfil e atalhos de busca ao carregar a aba.</summary>
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        ProfileUi.Changed -= _onProfile;
+        ProfileUi.Changed += _onProfile;
+        _search.PreviewKeyDown -= OnSearchPreviewKeyDown;
+        _search.PreviewKeyDown += OnSearchPreviewKeyDown;
+        var w = Window.GetWindow(this);
+        if (!ReferenceEquals(w, _win))
+        {
+            if (_win != null) _win.PreviewKeyDown -= OnWindowPreviewKeyDown;
+            _win = w;
+            if (_win != null) _win.PreviewKeyDown += OnWindowPreviewKeyDown;
+        }
+    }
+
+    /// <summary>Para o debounce e remove eventos de perfil e atalhos ao descarregar a aba.</summary>
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        _searchDebounce.Stop();
+        ProfileUi.Changed -= _onProfile;
+        _search.PreviewKeyDown -= OnSearchPreviewKeyDown;
+        if (_win != null) { _win.PreviewKeyDown -= OnWindowPreviewKeyDown; _win = null; }
+    }
+
+    /// <summary>Ctrl+F com a aba visível foca a busca e seleciona o texto atual.</summary>
+    private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (!IsVisible || !IsLoaded) return;
+        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            _search.BringIntoView();
+            _search.Focus();
+            _search.SelectAll();
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>Escape com o campo de busca focado limpa o filtro imediatamente quando não vazio.</summary>
+    private void OnSearchPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && !string.IsNullOrEmpty(_search.Text))
+        {
+            _searchDebounce.Stop();
+            _search.Text = "";
+            e.Handled = true;
+        }
     }
 
     /// <summary>Ordem das categorias conforme o perfil ativo.</summary>
